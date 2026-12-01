@@ -276,7 +276,7 @@ const TOTAL_CRYSTALS = 12;
 const LEVEL_STEP = 3;          // crystals needed per level
 const MAX_LEVEL = 5;
 
-const BASE_SKIN = { color:0xffc14d, glow:0xff9a3c, emissive:0xff8c1a }; // warm golden crystal, like the cinematic Lumo
+const BASE_SKIN = { color:0xffa54d, glow:0xff8c3c, emissive:0xff7a1a }; // peachy-orange crystal, like the real Meshy Lumo asset
 const SKINS = {
   golden: { name:'Golden Lumo', price:25, desc:'+50% attack damage', color:0xffe066, glow:0xffd24d, emissive:0xffb300 },
   shadow: { name:'Shadow Lumo', price:45, desc:'+30% speed, +50 max HP', color:0x5a2a8a, glow:0xb06bff, emissive:0x7a3fd8 },
@@ -927,24 +927,24 @@ function buildLumo(){
   lumoBodyMat = new THREE.MeshStandardMaterial({ color:BASE_SKIN.color, emissive:BASE_SKIN.emissive,
     emissiveIntensity:1.05, roughness:0.25, metalness:0.1, flatShading:true,
     transparent:true, opacity:0.93 });
-  // BODY: a chubby ROUND crystal blob standing UPRIGHT on two legs — warm
-  // gold-amber, faceted, NOT a diamond, NOT squat. Matches the cinematic Lumo.
+  // BODY: a chubby ROUND crystal blob — rounder/squatter like the real Meshy
+  // Lumo asset (a near-sphere, not an egg). Peachy-orange, faceted, glowing.
   lumoBody = new THREE.Mesh(new THREE.SphereGeometry(0.72, 14, 12), lumoBodyMat);
-  lumoBody.scale.set(1, 1.18, 0.95);
-  lumoBody.position.y = 1.12;
+  lumoBody.scale.set(1.05, 1.0, 0.95);
+  lumoBody.position.y = 1.05;
   lumoVisual.add(lumoBody);
   // CRYSTAL CROWN: 7 orange spikes fanning across the top of the head —
   // visible from ALL angles, so Lumo reads as Lumo even from behind.
   const spikeGeo = new THREE.OctahedronGeometry(1, 0);
   const spikes = [
     // x, y, z, radius, yStretch, tiltZ, tiltX
-    [0, 2.02, 0, 0.13, 2.0, 0, 0],        // tall center spike
-    [-0.24, 1.94, 0, 0.11, 1.8, 0.25, 0], // inner left
-    [0.24, 1.94, 0, 0.11, 1.8, -0.25, 0], // inner right
-    [-0.44, 1.80, 0, 0.09, 1.6, 0.45, 0], // outer left
-    [0.44, 1.80, 0, 0.09, 1.6, -0.45, 0], // outer right
-    [0, 1.88, 0.22, 0.09, 1.5, 0, -0.3],  // front depth spike
-    [0, 1.88, -0.22, 0.09, 1.5, 0, 0.3],  // back depth spike
+    [0, 1.90, 0, 0.13, 2.0, 0, 0],        // tall center spike
+    [-0.24, 1.82, 0, 0.11, 1.8, 0.25, 0], // inner left
+    [0.24, 1.82, 0, 0.11, 1.8, -0.25, 0], // inner right
+    [-0.44, 1.68, 0, 0.09, 1.6, 0.45, 0], // outer left
+    [0.44, 1.68, 0, 0.09, 1.6, -0.45, 0], // outer right
+    [0, 1.76, 0.22, 0.09, 1.5, 0, -0.3],  // front depth spike
+    [0, 1.76, -0.22, 0.09, 1.5, 0, 0.3],  // back depth spike
   ];
   spikes.forEach(([x, y, z, r, sy, rz, rx]) => {
     const s = new THREE.Mesh(spikeGeo, lumoBodyMat);
@@ -956,7 +956,7 @@ function buildLumo(){
   // POINTED CRYSTAL EARS (reference: fox-like golden crystal ears).
   [-1, 1].forEach(side => {
     const ear = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.62, 6), lumoBodyMat);
-    ear.position.set(0.56 * side, 1.72, 0.05);
+    ear.position.set(0.48 * side, 1.55, 0.05);
     ear.rotation.z = -side * 0.5; // tilt outward
     ear.rotation.x = -0.12;
     lumoVisual.add(ear);
@@ -967,7 +967,7 @@ function buildLumo(){
   // past the body surface at its height, and its front tip stays embedded
   // in the body. (The old spikes sat at z -0.58..-0.66, barely past the
   // surface, so they were invisible from behind.)
-  [[1.55, -0.72, 0.14, 2.0], [1.18, -0.80, 0.14, 1.8], [0.80, -0.74, 0.13, 1.7]].forEach(([y, z, r, sy]) => {
+  [[1.55, -0.78, 0.14, 2.0], [1.18, -0.86, 0.14, 1.8], [0.80, -0.80, 0.13, 1.7]].forEach(([y, z, r, sy]) => {
     const s = new THREE.Mesh(spikeGeo, lumoBodyMat);
     s.scale.set(r, r * sy, r);
     s.position.set(0, y, z);
@@ -995,33 +995,32 @@ function buildLumo(){
   const browMat = new THREE.MeshBasicMaterial({ color:0x4a2608 });
   [-0.27, 0.27].forEach(x => {
     const brow = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.028, 6, 12, Math.PI), browMat);
-    brow.position.set(x, 1.62, 0.57); // on the face surface of the taller body
+    brow.position.set(x, 1.50, 0.52); // on the face surface of the rounder body
     brow.rotation.z = -Math.sign(x) * 0.12;
     lumoVisual.add(brow);
   });
-  // OPEN MOUTH: small surprised/cute open mouth (dark red oval).
-  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.10, 12, 10),
+  // CLOSED SMILE (like the real Meshy asset — a gentle smile, NOT an open mouth).
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 6, 16, Math.PI),
     new THREE.MeshStandardMaterial({ color:0x8a1500, roughness:0.4,
       emissive:0x3a0800, emissiveIntensity:0.6 }));
-  mouth.scale.set(1.0, 1.35, 0.5);
-  mouth.position.set(0, 1.00, 0.64);
+  mouth.position.set(0, 1.02, 0.62);
+  mouth.rotation.z = Math.PI; // arc opens upward = smile shape
   lumoVisual.add(mouth);
-  // ARMS RAISED UP in celebration (reference: both paws up in the air).
-  // Thick arms (r 0.26) whose lower end sits inside the body and whose upper
-  // end overlaps the paw, so they read as connected limbs — not floating
-  // balls on thin stalks. Slight forward tilt so they read from the front too.
+  // ARMS HANGING DOWN at the sides (like the real Meshy asset — NOT raised).
+  // Thick arms (r 0.26) whose upper end sits inside the body and whose lower
+  // end overlaps the paw, so they read as connected limbs.
   // Stored in lumoArms/lumoPaws so the walk cycle can swing them.
   lumoArms = []; lumoPaws = [];
   [-1, 1].forEach(side => {
     const arm = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), lumoBodyMat);
     arm.scale.set(1, 1.7, 0.9);
-    arm.position.set(0.55 * side, 1.55, 0.10);
-    arm.rotation.z = -side * 0.85; // long axis points up-outward
-    arm.rotation.x = 0.15; // slight forward tilt
-    lumoVisual.add(arm); lumoArms.push({ mesh: arm, side, baseRotZ: -side * 0.85 });
+    arm.position.set(0.62 * side, 1.0, 0.05);
+    arm.rotation.z = -side * 0.15; // hangs mostly down, slightly out
+    arm.rotation.x = 0; // neutral — walk cycle swings this
+    lumoVisual.add(arm); lumoArms.push({ mesh: arm, side, baseRotZ: -side * 0.15 });
     const paw = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), lumoBodyMat);
-    paw.position.set(0.90 * side, 1.88, 0.15);
-    lumoVisual.add(paw); lumoPaws.push({ mesh: paw, side, baseX: 0.90 * side, baseY: 1.88 });
+    paw.position.set(0.70 * side, 0.55, 0.08);
+    lumoVisual.add(paw); lumoPaws.push({ mesh: paw, side, baseX: 0.70 * side, baseY: 0.55, baseZ: 0.08 });
   });
   // FEET: stubby rounded feet at the bottom, resting on the ground.
   // Stored in lumoFeet so the walk cycle can step them alternately.
@@ -1634,20 +1633,21 @@ function updatePlayer(dt){
     lumoVisual.position.y = Math.abs(step2) * 0.10;
     lumoVisual.rotation.z = step * 0.06; // gentle side sway
     lumoVisual.rotation.x = 0.08; // lean into the run
-    // Arms: swing opposite to the feet (celebration pose, but alive).
+    // Arms (hanging at the sides): pendulum swing opposite to the feet.
     lumoArms.forEach((a, i) => {
-      a.mesh.rotation.z = a.baseRotZ + Math.sin(walkPhase + i * Math.PI) * 0.18;
+      a.mesh.rotation.x = Math.sin(walkPhase + i * Math.PI) * 0.35;
     });
     lumoPaws.forEach((p, i) => {
-      p.mesh.position.y = p.baseY + Math.sin(walkPhase + i * Math.PI) * 0.10;
+      p.mesh.position.z = p.baseZ + Math.sin(walkPhase + i * Math.PI) * 0.12;
+      p.mesh.position.y = p.baseY + Math.abs(Math.sin(walkPhase + i * Math.PI)) * 0.04;
     });
   } else if(!player.grounded){
-    // Airborne: feet tuck up, body stretches, arms lift higher.
+    // Airborne: feet tuck up, body stretches, arms lift up.
     lumoFeet.forEach(f => { f.mesh.position.y = f.baseY + 0.18; f.mesh.position.z = f.baseZ - 0.10; });
     lumoVisual.position.y = 0.15;
     lumoVisual.rotation.z = 0;
     lumoVisual.rotation.x = -0.05; // slight stretch up
-    lumoArms.forEach(a => { a.mesh.rotation.z = a.baseRotZ * 1.15; });
+    lumoArms.forEach(a => { a.mesh.rotation.x = -0.6; a.mesh.rotation.z = a.baseRotZ * 2.5; });
   } else {
     // Idle: gentle breathing — slow bob, arms settle, feet planted.
     const breathe = Math.sin(performance.now() * 0.002) * 0.03;
@@ -1655,8 +1655,8 @@ function updatePlayer(dt){
     lumoVisual.position.y = breathe;
     lumoVisual.rotation.z = 0;
     lumoVisual.rotation.x = 0;
-    lumoArms.forEach(a => { a.mesh.rotation.z = a.baseRotZ; });
-    lumoPaws.forEach(p => { p.mesh.position.y = p.baseY; });
+    lumoArms.forEach(a => { a.mesh.rotation.x = 0; a.mesh.rotation.z = a.baseRotZ; });
+    lumoPaws.forEach(p => { p.mesh.position.y = p.baseY; p.mesh.position.z = p.baseZ; });
   }
   // Blink while invulnerable so the player can SEE the i-frames.
   lumo.visible = invulnT <= 0 || Math.floor(performance.now() / 120) % 2 === 0;
