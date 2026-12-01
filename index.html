@@ -178,7 +178,7 @@
       three floating islands — until Lumo becomes the
       <b style="color:#ffd94a">Ruler of the Islands</b>.</p>
     <div class="controls-grid">
-      <div><b>WASD</b> — Move</div><div><b>Mouse</b> — Look (click to lock)</div>
+      <div><b>WASD</b> — Move</div><div><b>Hold Right Click + Move Mouse</b> — Look around</div>
       <div><b>Space</b> — Jump</div><div><b>Left Click</b> — Light blast attack</div>
       <div><b>B</b> — Open shop</div><div><b>M</b> — Mute music</div>
     </div>
@@ -234,7 +234,7 @@
 <div id="pause-screen" class="overlay hidden">
   <div class="panel">
     <div class="shop-title">⏸ Paused</div>
-    <p class="game-desc">Click below to lock the mouse and keep playing.</p>
+    <p class="game-desc">Click below to keep playing. The mouse cursor stays visible — every button is clickable anytime.</p>
     <button class="big-btn" id="btn-resume">▶ &nbsp;RESUME</button>
     <div class="tiny-note">M — mute / unmute &nbsp;•&nbsp; Esc — resume</div>
   </div>
@@ -323,6 +323,7 @@ const player = { pos:new THREE.Vector3(0, 0, 8), vel:new THREE.Vector3(), ground
 let yaw = 0, pitch = 0.20;
 let attackCd = 0, invulnT = 0;
 let mouseDown = false, attackHeld = false, jumpQueued = false;
+let walkPhase = 0; // walk-cycle clock (advances only while moving)
 const keys = {};
 const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
@@ -912,9 +913,10 @@ makeCloud(0, 44, -60, 1.9);
 // ---------------- Lumo (the player) ----------------
 const lumo = new THREE.Group();
 let lumoBody, lumoBodyMat, lumoVisual, lumoGlow, lumoLight;
+let lumoArms = [], lumoPaws = [], lumoFeet = []; // walk-cycle limbs (filled by buildLumo)
 const lumoShadow = makeBlobShadow(1.35);
 function buildLumo(){
-  lumo.scale.setScalar(1.8); // big, unmissable hero
+  lumo.scale.setScalar(1.25); // clearly visible hero, not oversized (was 1.8 — too big)
   // All visible parts live in lumoVisual so the walk-bob moves the WHOLE
   // creature (body + face + crown + arms + feet) together, never apart.
   lumoVisual = new THREE.Group();
@@ -1008,23 +1010,27 @@ function buildLumo(){
   // Thick arms (r 0.26) whose lower end sits inside the body and whose upper
   // end overlaps the paw, so they read as connected limbs — not floating
   // balls on thin stalks. Slight forward tilt so they read from the front too.
+  // Stored in lumoArms/lumoPaws so the walk cycle can swing them.
+  lumoArms = []; lumoPaws = [];
   [-1, 1].forEach(side => {
     const arm = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), lumoBodyMat);
     arm.scale.set(1, 1.7, 0.9);
     arm.position.set(0.55 * side, 1.55, 0.10);
     arm.rotation.z = -side * 0.85; // long axis points up-outward
     arm.rotation.x = 0.15; // slight forward tilt
-    lumoVisual.add(arm);
+    lumoVisual.add(arm); lumoArms.push({ mesh: arm, side, baseRotZ: -side * 0.85 });
     const paw = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), lumoBodyMat);
     paw.position.set(0.90 * side, 1.88, 0.15);
-    lumoVisual.add(paw);
+    lumoVisual.add(paw); lumoPaws.push({ mesh: paw, side, baseX: 0.90 * side, baseY: 1.88 });
   });
   // FEET: stubby rounded feet at the bottom, resting on the ground.
+  // Stored in lumoFeet so the walk cycle can step them alternately.
+  lumoFeet = [];
   [-0.28, 0.28].forEach(x => {
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), lumoBodyMat);
     foot.scale.set(1, 0.9, 1.3);
     foot.position.set(x, 0.22, 0.08);
-    lumoVisual.add(foot);
+    lumoVisual.add(foot); lumoFeet.push({ mesh: foot, baseX: x, baseY: 0.22, baseZ: 0.08 });
   });
   // FLUFFY CRYSTAL TAIL: tapered golden crystal tail curving up behind him,
   // with a glowing fluffy tip (reference: the tail is a signature feature).
@@ -1379,7 +1385,6 @@ function winGame(){
       '<div>⭐ Level: ' + state.level + '</div>' +
       '<div>👾 Monsters defeated: ' + state.kills + '</div>';
     document.getElementById('win-screen').classList.remove('hidden');
-    if(document.pointerLockElement) document.exitPointerLock();
   }, 1400);
 }
 
@@ -1389,21 +1394,10 @@ function openShop(){
   state.shopOpen = true; state.paused = true;
   document.getElementById('shop-screen').classList.remove('hidden');
   refreshShopButtons();
-  if(document.pointerLockElement) document.exitPointerLock();
 }
 function closeShop(){
   state.shopOpen = false; state.paused = false;
   document.getElementById('shop-screen').classList.add('hidden');
-  if(state.started && !isTouch && !state.won){
-    lockPointer();
-    setTimeout(() => {
-      if(hadPointerLock && !isTouch && state.started && !state.shopOpen && !state.won &&
-         document.pointerLockElement !== renderer.domElement){
-        state.paused = true;
-        document.getElementById('pause-screen').classList.remove('hidden');
-      }
-    }, 600);
-  }
 }
 function refreshShopButtons(){
   document.getElementById('shop-coins').textContent = state.coins;
@@ -1473,40 +1467,28 @@ window.addEventListener('keydown', e => {
     if(state.shopOpen) closeShop(); else openShop();
   }
   if(e.code === 'KeyM') toggleMute();
+  if(e.code === 'Escape' && state.started && !state.won && !state.shopOpen){
+    if(state.paused){ state.paused = false; document.getElementById('pause-screen').classList.add('hidden'); }
+    else { state.paused = true; document.getElementById('pause-screen').classList.remove('hidden'); }
+  }
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
+let rightMouseDown = false;
 renderer.domElement.addEventListener('mousedown', e => {
   if(!state.started || state.paused || state.won) return;
   if(e.button === 0) mouseDown = true;
+  if(e.button === 2) rightMouseDown = true;
 });
-window.addEventListener('mouseup', () => { mouseDown = false; });
+window.addEventListener('mouseup', () => { mouseDown = false; rightMouseDown = false; });
+// No pointer lock: the mouse cursor stays visible at all times, so every HUD
+// button (mute, shop) is clickable anytime. Hold RIGHT mouse button to look.
+renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('mousemove', e => {
-  if(document.pointerLockElement === renderer.domElement){
+  if(rightMouseDown && state.started && !state.paused && !state.won){
     yaw -= e.movementX * 0.0022;
     pitch += e.movementY * 0.0022;
     pitch = Math.max(-0.15, Math.min(1.0, pitch));
-  }
-});
-let hadPointerLock = false;
-function lockPointer(){
-  try {
-    const p = renderer.domElement.requestPointerLock();
-    if(p && p.catch) p.catch(() => {});
-  } catch(e) { /* pointer lock unavailable (sandboxed preview etc.) — game still works */ }
-}
-document.addEventListener('pointerlockchange', () => {
-  if(!isTouch && state.started && !state.shopOpen && !state.won){
-    if(document.pointerLockElement !== renderer.domElement){
-      if(hadPointerLock){
-        state.paused = true;
-        document.getElementById('pause-screen').classList.remove('hidden');
-      }
-    } else {
-      hadPointerLock = true;
-      state.paused = false;
-      document.getElementById('pause-screen').classList.add('hidden');
-    }
   }
 });
 
@@ -1580,7 +1562,6 @@ document.getElementById('btn-attack').addEventListener('touchend', e => {
 document.getElementById('btn-play').addEventListener('click', () => { sfx('click'); startGame(); });
 document.getElementById('btn-resume').addEventListener('click', () => {
   sfx('click');
-  if(!isTouch) lockPointer();
   state.paused = false;
   document.getElementById('pause-screen').classList.add('hidden');
 });
@@ -1600,16 +1581,8 @@ function startGame(){
   state.startTime = performance.now();
   document.getElementById('title-screen').classList.add('hidden');
   document.getElementById('hud').classList.remove('hidden');
-  if(!isTouch) lockPointer();
   showBanner('Sunrise Isle', ISLAND_SUBTITLES[0]);
   updateHUD();
-  setTimeout(() => {
-    if(hadPointerLock && !isTouch && state.started && !state.shopOpen && !state.won &&
-       document.pointerLockElement !== renderer.domElement){
-      state.paused = true;
-      document.getElementById('pause-screen').classList.remove('hidden');
-    }
-  }, 700);
 }
 
 // ---------------- Per-frame updates ----------------
@@ -1643,8 +1616,48 @@ function updatePlayer(dt){
     const targetRot = Math.atan2(move.x, move.z);
     lumo.rotation.y += shortestAngle(lumo.rotation.y, targetRot) * Math.min(1, dt * 10);
   }
-  const bob = Math.sin(performance.now() * 0.008) * 0.06;
-  lumoVisual.position.y = bob + (player.grounded ? 0 : 0.15);
+  // WALK CYCLE — Lumo is a living creature, not a sliding doll:
+  // feet step alternately, body bobs twice per step cycle, arms swing,
+  // body sways side to side and leans into the run. Idle = gentle breathing.
+  const moving = move.lengthSq() > 0.01;
+  walkPhase += dt * (moving ? 11 : 0); // ~1.75 steps/sec at full speed
+  const step = Math.sin(walkPhase);
+  const step2 = Math.sin(walkPhase * 2);
+  if(moving && player.grounded){
+    // Feet: alternate lift + forward/back swing (left foot phase 0, right foot phase PI).
+    lumoFeet.forEach((f, i) => {
+      const ph = walkPhase + i * Math.PI;
+      f.mesh.position.z = f.baseZ + Math.sin(ph) * 0.30; // swing forward/back
+      f.mesh.position.y = f.baseY + Math.max(0, Math.cos(ph)) * 0.22; // lift on the step
+    });
+    // Body: bob twice per cycle (once per footfall) + side sway + forward lean.
+    lumoVisual.position.y = Math.abs(step2) * 0.10;
+    lumoVisual.rotation.z = step * 0.06; // gentle side sway
+    lumoVisual.rotation.x = 0.08; // lean into the run
+    // Arms: swing opposite to the feet (celebration pose, but alive).
+    lumoArms.forEach((a, i) => {
+      a.mesh.rotation.z = a.baseRotZ + Math.sin(walkPhase + i * Math.PI) * 0.18;
+    });
+    lumoPaws.forEach((p, i) => {
+      p.mesh.position.y = p.baseY + Math.sin(walkPhase + i * Math.PI) * 0.10;
+    });
+  } else if(!player.grounded){
+    // Airborne: feet tuck up, body stretches, arms lift higher.
+    lumoFeet.forEach(f => { f.mesh.position.y = f.baseY + 0.18; f.mesh.position.z = f.baseZ - 0.10; });
+    lumoVisual.position.y = 0.15;
+    lumoVisual.rotation.z = 0;
+    lumoVisual.rotation.x = -0.05; // slight stretch up
+    lumoArms.forEach(a => { a.mesh.rotation.z = a.baseRotZ * 1.15; });
+  } else {
+    // Idle: gentle breathing — slow bob, arms settle, feet planted.
+    const breathe = Math.sin(performance.now() * 0.002) * 0.03;
+    lumoFeet.forEach(f => { f.mesh.position.y = f.baseY; f.mesh.position.z = f.baseZ; });
+    lumoVisual.position.y = breathe;
+    lumoVisual.rotation.z = 0;
+    lumoVisual.rotation.x = 0;
+    lumoArms.forEach(a => { a.mesh.rotation.z = a.baseRotZ; });
+    lumoPaws.forEach(p => { p.mesh.position.y = p.baseY; });
+  }
   // Blink while invulnerable so the player can SEE the i-frames.
   lumo.visible = invulnT <= 0 || Math.floor(performance.now() / 120) % 2 === 0;
   if(g !== null){
@@ -1656,7 +1669,7 @@ function updatePlayer(dt){
   if(mouseDown || attackHeld) shoot();
 }
 function updateCamera(){
-  const camDist = 6.5;
+  const camDist = 7.5;
   const off = new THREE.Vector3(
     Math.sin(yaw) * Math.cos(pitch),
     Math.sin(pitch),
