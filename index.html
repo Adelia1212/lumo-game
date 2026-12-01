@@ -41,6 +41,8 @@
   .hud-btn:hover { background:rgba(255,217,74,.25); }
   #crosshair { position:absolute; left:50%; top:50%; width:8px; height:8px; margin:-4px 0 0 -4px;
     border-radius:50%; background:rgba(255,255,255,.9); box-shadow:0 0 6px rgba(255,217,74,.9); }
+  #enemy-arrow { position:fixed; z-index:12; pointer-events:none; font-size:34px; line-height:1;
+    color:#ff4444; text-shadow:0 0 12px rgba(255,0,0,.9), 0 2px 4px #000; }
   #banner { position:absolute; left:50%; top:22%; transform:translate(-50%,-10px); text-align:center;
     opacity:0; transition:opacity .4s, transform .4s; pointer-events:none; width:90%; }
   #banner.show { opacity:1; transform:translate(-50%,0); }
@@ -154,6 +156,7 @@
     <button class="hud-btn" id="btn-mute">🔊</button>
   </div>
   <div id="crosshair"></div>
+  <div id="enemy-arrow" class="hidden">➤</div>
   <div id="banner"><div id="banner-title"></div><div id="banner-sub"></div></div>
 </div>
 <div id="damage-vignette"></div>
@@ -274,9 +277,9 @@ const SKINS = {
 };
 
 const MONSTER_TYPES = {
-  minion:  { hp:20,  speed:3.4, damage:5,  coins:5,  radius:0.6,  color:0x8e44ad, eye:0xff5a5a, scale:1.0 },
-  monster: { hp:45,  speed:2.5, damage:10, coins:10, radius:0.95, color:0xc0392b, eye:0xffdd55, scale:1.5 },
-  boss:    { hp:200, speed:1.9, damage:20, coins:50, radius:1.9,  color:0x3d0c3d, eye:0xff2222, scale:2.4 },
+  minion:  { hp:20,  speed:2.2, damage:3,  coins:5,  radius:0.85, color:0xa55eea, eye:0xff5a5a, scale:1.0 },
+  monster: { hp:45,  speed:2.2, damage:6,  coins:10, radius:1.3,  color:0xe74c3c, eye:0xffdd55, scale:1.5 },
+  boss:    { hp:200, speed:1.6, damage:12, coins:50, radius:2.4,  color:0x7b1e7b, eye:0xff2222, scale:2.4 },
 };
 
 // Islands: [x, z] positions are absolute world coordinates.
@@ -311,7 +314,7 @@ const state = {
 };
 
 const player = { pos:new THREE.Vector3(0, 0, 8), vel:new THREE.Vector3(), grounded:true };
-let yaw = 0, pitch = 0.28;
+let yaw = 0, pitch = 0.20;
 let attackCd = 0, invulnT = 0;
 let mouseDown = false, attackHeld = false, jumpQueued = false;
 const keys = {};
@@ -324,11 +327,16 @@ function initAudio(){
   try {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     masterGain = audioCtx.createGain();
-    masterGain.gain.value = state.muted ? 0 : 0.5;
+    masterGain.gain.value = state.muted ? 0 : 0.8;
     masterGain.connect(audioCtx.destination);
+    audioCtx.resume();
     startMusic();
   } catch(e) { /* audio unavailable — game still works */ }
 }
+// Resume audio on the first user gesture anywhere (some browsers start suspended).
+function resumeAudio(){ if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); }
+window.addEventListener('pointerdown', resumeAudio);
+window.addEventListener('keydown', resumeAudio);
 function tone(freq, dur, type, vol, slideTo, delay){
   if(!audioCtx || state.muted) return;
   type = type || 'sine'; vol = vol === undefined ? 0.15 : vol; delay = delay || 0;
@@ -346,23 +354,24 @@ function tone(freq, dur, type, vol, slideTo, delay){
 function sfx(name){
   if(!audioCtx) return;
   switch(name){
-    case 'shoot':    tone(880, 0.12, 'square', 0.06, 220); break;
-    case 'hit':      tone(200, 0.08, 'square', 0.10, 90); break;
-    case 'enemyDie': tone(400, 0.30, 'sawtooth', 0.11, 60); break;
-    case 'crystal':  tone(880, 0.15, 'sine', 0.16); tone(1318, 0.20, 'sine', 0.13, null, 0.08); tone(1760, 0.28, 'sine', 0.10, null, 0.16); break;
-    case 'coin':     tone(1200, 0.08, 'sine', 0.13); tone(1600, 0.12, 'sine', 0.10, null, 0.06); break;
-    case 'hurt':     tone(140, 0.20, 'sawtooth', 0.16, 70); break;
-    case 'jump':     tone(300, 0.12, 'sine', 0.07, 520); break;
-    case 'levelup':  [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'sine', 0.13, null, i * 0.09)); break;
-    case 'gate':     tone(300, 0.5, 'sine', 0.10, 900); tone(600, 0.5, 'sine', 0.07, 1400, 0.1); break;
-    case 'win':      [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.4, 'sine', 0.13, null, i * 0.12)); break;
-    case 'click':    tone(600, 0.06, 'sine', 0.09); break;
+    case 'shoot':    tone(880, 0.12, 'square', 0.12, 220); break;
+    case 'hit':      tone(200, 0.08, 'square', 0.20, 90); break;
+    case 'enemyDie': tone(400, 0.30, 'sawtooth', 0.22, 60); break;
+    case 'crystal':  tone(880, 0.15, 'sine', 0.32); tone(1318, 0.20, 'sine', 0.26, null, 0.08); tone(1760, 0.28, 'sine', 0.20, null, 0.16); break;
+    case 'coin':     tone(1200, 0.08, 'sine', 0.26); tone(1600, 0.12, 'sine', 0.20, null, 0.06); break;
+    case 'hurt':     tone(140, 0.20, 'sawtooth', 0.32, 70); break;
+    case 'jump':     tone(300, 0.12, 'sine', 0.14, 520); break;
+    case 'levelup':  [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'sine', 0.26, null, i * 0.09)); break;
+    case 'gate':     tone(300, 0.5, 'sine', 0.20, 900); tone(600, 0.5, 'sine', 0.14, 1400, 0.1); break;
+    case 'win':      [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.4, 'sine', 0.26, null, i * 0.12)); break;
+    case 'click':    tone(600, 0.06, 'sine', 0.18); break;
+    case 'start':    [523, 659, 784].forEach((f, i) => tone(f, 0.35, 'sine', 0.30, null, i * 0.13)); break;
   }
 }
 function startMusic(){
   if(!audioCtx || musicTimer) return;
-  // Warm low pad (C3 + G3 + C4), very quiet.
-  const padGain = audioCtx.createGain(); padGain.gain.value = 0.035; padGain.connect(masterGain);
+  // Warm low pad (C3 + G3 + C4), clearly audible.
+  const padGain = audioCtx.createGain(); padGain.gain.value = 0.12; padGain.connect(masterGain);
   [130.81, 196.00, 261.63].forEach(f => {
     const o = audioCtx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
     o.connect(padGain); o.start();
@@ -372,13 +381,13 @@ function startMusic(){
   musicTimer = setInterval(() => {
     if(state.muted || !state.started) return;
     const f = scale[Math.floor(Math.random() * scale.length)];
-    tone(f, 2.0, 'sine', 0.04);
-    if(Math.random() < 0.3) tone(f * 2, 1.2, 'sine', 0.018, null, 0.1);
+    tone(f, 2.0, 'sine', 0.10);
+    if(Math.random() < 0.3) tone(f * 2, 1.2, 'sine', 0.05, null, 0.1);
   }, 2200);
 }
 function toggleMute(){
   state.muted = !state.muted;
-  if(masterGain) masterGain.gain.value = state.muted ? 0 : 0.5;
+  if(masterGain) masterGain.gain.value = state.muted ? 0 : 0.8;
   document.getElementById('btn-mute').textContent = state.muted ? '🔇' : '🔊';
 }
 
@@ -395,12 +404,12 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xff9e66, 55, 230);
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 600);
 
-const hemi = new THREE.HemisphereLight(0xc9a7ff, 0x7a4a2b, 0.75);
+const hemi = new THREE.HemisphereLight(0xc9a7ff, 0x7a4a2b, 0.9);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffd9a0, 1.6);
+const sun = new THREE.DirectionalLight(0xffd9a0, 2.4);
 sun.position.set(-60, 45, -80);
 scene.add(sun);
-const fill = new THREE.DirectionalLight(0x8a7bff, 0.35);
+const fill = new THREE.DirectionalLight(0x8a7bff, 0.5);
 fill.position.set(40, 20, 60);
 scene.add(fill);
 
@@ -555,11 +564,23 @@ function buildIsland(def, idx){
     s.rotation.set(Math.random() * 3, Math.random() * 3, 0);
     g.add(s);
   }
-  // Decorations — keep clear of spawn / gate / crystals
+  // Decorations — keep clear of spawn / gate / crystals, and keep the view
+  // corridor from spawn toward the island center clear so Lumo is never
+  // hidden behind a tree/rock at the start.
   const keepOut = [[def.spawn[0], def.spawn[1]]];
   if(def.gate) keepOut.push(def.gate);
   def.crystals.forEach(c => keepOut.push(c));
-  const clearOf = (x, z) => keepOut.every(k => Math.hypot(x - k[0], z - k[1]) > 3.2);
+  const corridorClear = (x, z) => {
+    const sx = def.spawn[0], sz = def.spawn[1];
+    const cx2 = def.center[0], cz2 = def.center[2];
+    const dx = cx2 - sx, dz = cz2 - sz;
+    const len2 = dx * dx + dz * dz;
+    let t = len2 === 0 ? 0 : ((x - sx) * dx + (z - sz) * dz) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const px = sx + dx * t, pz = sz + dz * t;
+    return Math.hypot(x - px, z - pz) > 4.5;
+  };
+  const clearOf = (x, z) => keepOut.every(k => Math.hypot(x - k[0], z - k[1]) > 4.0) && corridorClear(x, z);
   for(let i = 0; i < 4; i++){
     const a = Math.random() * Math.PI * 2, r = Math.random() * R * 0.72;
     const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
@@ -660,8 +681,9 @@ makeCloud(0, 44, -60, 1.9);
 // ---------------- Lumo (the player) ----------------
 const lumo = new THREE.Group();
 let lumoBody, lumoGlow, lumoLight;
-const lumoShadow = makeBlobShadow(0.75);
+const lumoShadow = makeBlobShadow(1.35);
 function buildLumo(){
+  lumo.scale.setScalar(1.8); // big, unmissable hero
   lumoBody = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.72, 0),
     new THREE.MeshStandardMaterial({ color:BASE_SKIN.color, emissive:BASE_SKIN.emissive,
@@ -669,21 +691,23 @@ function buildLumo(){
   lumoBody.scale.set(1, 1.18, 1);
   lumoBody.position.y = 1.05;
   lumo.add(lumoBody);
-  // Big friendly eyes
+  // Big friendly eyes — on BOTH faces, so Lumo reads as a character from any angle
   const eyeW = new THREE.MeshBasicMaterial({ color:0xffffff });
   const eyeB = new THREE.MeshBasicMaterial({ color:0x222233 });
   [-0.26, 0.26].forEach(x => {
-    const w = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), eyeW);
-    w.position.set(x, 1.18, 0.58); lumo.add(w);
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), eyeB);
-    b.position.set(x, 1.18, 0.72); lumo.add(b);
+    [1, -1].forEach(zSign => {
+      const w = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), eyeW);
+      w.position.set(x, 1.18, 0.58 * zSign); lumo.add(w);
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), eyeB);
+      b.position.set(x, 1.18, 0.72 * zSign); lumo.add(b);
+    });
   });
   // Warm halo
   lumoGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:BASE_SKIN.glow,
-    transparent:true, opacity:0.55, blending:THREE.AdditiveBlending, depthWrite:false }));
-  lumoGlow.scale.set(3.4, 3.4, 1); lumoGlow.position.y = 1.05; lumo.add(lumoGlow);
+    transparent:true, opacity:0.6, blending:THREE.AdditiveBlending, depthWrite:false }));
+  lumoGlow.scale.set(2.4, 2.4, 1); lumoGlow.position.y = 1.05; lumo.add(lumoGlow);
   // Lumo's own light
-  lumoLight = new THREE.PointLight(BASE_SKIN.glow, 20, 12, 1.5);
+  lumoLight = new THREE.PointLight(BASE_SKIN.glow, 26, 12, 1.5);
   lumoLight.position.y = 1.6; lumo.add(lumoLight);
   lumo.position.copy(player.pos);
   scene.add(lumo);
@@ -693,16 +717,16 @@ buildLumo();
 // ---------------- Crystals (the level-up resource) ----------------
 const crystals = [];
 function buildCrystals(){
-  const geo = new THREE.OctahedronGeometry(0.75, 0);
+  const geo = new THREE.OctahedronGeometry(1.05, 0);
   ISLANDS.forEach((def, ii) => {
     def.crystals.forEach(([x, z]) => {
       const mat = new THREE.MeshStandardMaterial({ color:0xffd94a, emissive:0xff9d00,
-        emissiveIntensity:1.4, roughness:0.15, metalness:0.3, flatShading:true });
+        emissiveIntensity:2.2, roughness:0.15, metalness:0.3, flatShading:true });
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, def.topY + 1.6, z);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffc21c,
-        transparent:true, opacity:0.5, blending:THREE.AdditiveBlending, depthWrite:false }));
-      glow.scale.set(3, 3, 1); m.add(glow);
+        transparent:true, opacity:0.65, blending:THREE.AdditiveBlending, depthWrite:false }));
+      glow.scale.set(4.2, 4.2, 1); m.add(glow);
       scene.add(m);
       crystals.push({ mesh:m, island:ii, taken:false, baseY:def.topY + 1.6, phase:Math.random() * Math.PI * 2 });
     });
@@ -718,7 +742,7 @@ function buildMonsters(){
       const t = MONSTER_TYPES[type];
       const g = new THREE.Group();
       const bodyMat = new THREE.MeshStandardMaterial({ color:t.color, emissive:t.color,
-        emissiveIntensity:0.25, roughness:0.7, flatShading:true });
+        emissiveIntensity:0.5, roughness:0.7, flatShading:true });
       const body = new THREE.Mesh(new THREE.IcosahedronGeometry(t.radius, 0), bodyMat);
       body.scale.y = 1.1; body.position.y = t.radius * 1.1; g.add(body);
       if(type !== 'minion'){
@@ -819,7 +843,7 @@ function shoot(){
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffd27a,
     transparent:true, opacity:0.8, blending:THREE.AdditiveBlending, depthWrite:false }));
   glow.scale.set(1.6, 1.6, 1); m.add(glow);
-  m.position.copy(player.pos).add(new THREE.Vector3(0, 1.3, 0)).addScaledVector(dir, 1.0);
+  m.position.copy(player.pos).add(new THREE.Vector3(0, 2.0, 0)).addScaledVector(dir, 1.0);
   scene.add(m);
   projectiles.push({ mesh:m, vel:dir.clone().multiplyScalar(34), life:1.3, damage:state.attack });
   sfx('shoot');
@@ -914,7 +938,7 @@ function killMonster(mo){
 }
 function hurtPlayer(dmg){
   if(invulnT > 0 || state.won || !state.started) return;
-  invulnT = 0.6;
+  invulnT = 1.2;
   state.hp -= dmg;
   sfx('hurt');
   const v = document.getElementById('damage-vignette');
@@ -932,7 +956,7 @@ function respawn(){
   const def = ISLANDS[state.island];
   player.pos.set(def.spawn[0], def.topY + 0.1, def.spawn[1]);
   player.vel.set(0, 0, 0);
-  yaw = 0; pitch = 0.28;
+  yaw = 0; pitch = 0.20;
 }
 
 // ---------------- Crystals / gates / win ----------------
@@ -974,7 +998,7 @@ function checkGate(){
     const def = ISLANDS[state.island];
     player.pos.set(def.spawn[0], def.topY + 0.1, def.spawn[1]);
     player.vel.set(0, 0, 0);
-    yaw = 0; pitch = 0.28;
+    yaw = 0; pitch = 0.20;
     showBanner(def.name, ISLAND_SUBTITLES[state.island]);
     sfx('gate');
     const p = player.pos.clone(); p.y += 1.5;
@@ -1209,7 +1233,8 @@ document.getElementById('buy-shadow').addEventListener('click', () => buySkin('s
 
 function startGame(){
   initAudio();
-  if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  if(audioCtx) audioCtx.resume();
+  sfx('start'); // loud 3-note jingle — the player hears sound the moment the game starts
   state.started = true;
   state.startTime = performance.now();
   document.getElementById('title-screen').classList.add('hidden');
@@ -1259,6 +1284,8 @@ function updatePlayer(dt){
   }
   const bob = Math.sin(performance.now() * 0.008) * 0.06;
   lumoBody.position.y = 1.05 + bob + (player.grounded ? 0 : 0.15);
+  // Blink while invulnerable so the player can SEE the i-frames.
+  lumo.visible = invulnT <= 0 || Math.floor(performance.now() / 120) % 2 === 0;
   if(g !== null){
     lumoShadow.visible = true;
     lumoShadow.position.set(player.pos.x, g + 0.05, player.pos.z);
@@ -1268,7 +1295,7 @@ function updatePlayer(dt){
   if(mouseDown || attackHeld) shoot();
 }
 function updateCamera(){
-  const camDist = 8.5;
+  const camDist = 6.5;
   const off = new THREE.Vector3(
     Math.sin(yaw) * Math.cos(pitch),
     Math.sin(pitch),
@@ -1276,7 +1303,38 @@ function updateCamera(){
   ).multiplyScalar(camDist);
   off.y += 1.6;
   camera.position.copy(player.pos).add(off);
-  camera.lookAt(player.pos.x, player.pos.y + 1.4, player.pos.z);
+  camera.lookAt(player.pos.x, player.pos.y + 2.2, player.pos.z);
+}
+// Off-screen enemy indicator: a red arrow at the screen edge pointing at the
+// nearest living enemy on the current island, so threats are always visible.
+function updateEnemyArrow(){
+  const el = document.getElementById('enemy-arrow');
+  if(!state.started || state.paused || state.won){ el.classList.add('hidden'); return; }
+  let best = null, bestD = Infinity;
+  for(const mo of monsters){
+    if(!mo.alive || mo.island !== state.island) continue;
+    const d = mo.mesh.position.distanceTo(player.pos);
+    if(d < bestD){ bestD = d; best = mo; }
+  }
+  if(!best){ el.classList.add('hidden'); return; }
+  camera.updateMatrixWorld();
+  const v = best.mesh.position.clone(); v.y += 1.2;
+  v.project(camera);
+  const behind = v.z > 1;
+  const onScreen = !behind && Math.abs(v.x) <= 0.92 && Math.abs(v.y) <= 0.92;
+  if(onScreen){ el.classList.add('hidden'); return; }
+  let sx = v.x, sy = v.y;
+  if(behind){ sx = -sx; sy = -sy; }
+  const len = Math.hypot(sx, sy) || 1;
+  const nx = sx / len, ny = sy / len;
+  // Place near the screen edge in the enemy's direction (NDC y is up; screen y is down).
+  const ex = nx * 0.86, ey = ny * 0.86;
+  const px = (ex * 0.5 + 0.5) * window.innerWidth;
+  const py = (0.5 - ey * 0.5) * window.innerHeight;
+  el.style.left = px + 'px';
+  el.style.top = py + 'px';
+  el.style.transform = 'translate(-50%,-50%) rotate(' + Math.atan2(-ny, nx) + 'rad)';
+  el.classList.remove('hidden');
 }
 function updateMonsters(dt, t){
   for(const mo of monsters){
@@ -1286,18 +1344,28 @@ function updateMonsters(dt, t){
       mo.flash -= dt;
       if(mo.flash <= 0){
         mo.bodyMat.emissive.setHex(mo.cfg.color);
-        mo.bodyMat.emissiveIntensity = 0.25;
+        mo.bodyMat.emissiveIntensity = 0.5;
       }
     }
     const def = ISLANDS[mo.island];
     const toPlayer = player.pos.clone().sub(mo.mesh.position);
     toPlayer.y = 0;
     const dist = toPlayer.length();
+    // Only chase when close AND roughly on-screen (in front of the camera),
+    // so the player is never hit by an enemy they cannot see.
+    const camDir = new THREE.Vector3();
+    camera.getWorldDirection(camDir); camDir.y = 0;
+    let inFront = true;
+    if(camDir.lengthSq() > 0.001 && dist > 0.01){
+      camDir.normalize();
+      const toMo = mo.mesh.position.clone().sub(camera.position); toMo.y = 0;
+      inFront = toMo.lengthSq() < 0.01 || camDir.dot(toMo.normalize()) > -0.1;
+    }
     let moveDir = null, spd = 0;
-    if(dist < 13 && player.pos.y > def.topY - 2 && player.pos.y < def.topY + 6){
+    if(dist < 8 && inFront && player.pos.y > def.topY - 2 && player.pos.y < def.topY + 6){
       moveDir = toPlayer.normalize(); spd = mo.cfg.speed;
-      if(dist < 1.9 && mo.attackCd <= 0){
-        mo.attackCd = 1.0;
+      if(dist < mo.cfg.radius + 1.2 && mo.attackCd <= 0){
+        mo.attackCd = 1.6;
         hurtPlayer(mo.cfg.damage);
       }
     } else {
@@ -1411,6 +1479,7 @@ function animate(){
       updateHUD();
     }
     updateCamera();
+    updateEnemyArrow();
   } else if(!state.started){
     // Slow cinematic orbit behind the title screen
     const a = t * 0.00008;
