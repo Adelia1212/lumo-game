@@ -270,9 +270,9 @@ const TOTAL_CRYSTALS = 12;
 const LEVEL_STEP = 3;          // crystals needed per level
 const MAX_LEVEL = 5;
 
-const BASE_SKIN = { color:0xffb347, glow:0xff9a3c, emissive:0xff7a1a }; // warm orange crystal, like the real Meshy Lumo
+const BASE_SKIN = { color:0xffc14d, glow:0xff9a3c, emissive:0xff8c1a }; // warm golden crystal, like the cinematic Lumo
 const SKINS = {
-  golden: { name:'Golden Lumo', price:25, desc:'+50% attack damage', color:0xffc21c, glow:0xffb300, emissive:0xff9d00 },
+  golden: { name:'Golden Lumo', price:25, desc:'+50% attack damage', color:0xffe066, glow:0xffd24d, emissive:0xffb300 },
   shadow: { name:'Shadow Lumo', price:45, desc:'+30% speed, +50 max HP', color:0x5a2a8a, glow:0xb06bff, emissive:0x7a3fd8 },
 };
 
@@ -402,7 +402,7 @@ renderer.toneMappingExposure = 1.05;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xff9e66, 55, 230);
+scene.fog = new THREE.Fog(0xff8a5c, 55, 230);
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 600);
 
 const hemi = new THREE.HemisphereLight(0xc9a7ff, 0x7a4a2b, 0.9);
@@ -419,12 +419,13 @@ function makeSkyTexture(){
   const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.00, '#241145');
-  grad.addColorStop(0.35, '#6d3a9e');
-  grad.addColorStop(0.58, '#e86a6b');
-  grad.addColorStop(0.75, '#ff9e57');
-  grad.addColorStop(0.88, '#ffd98a');
-  grad.addColorStop(1.00, '#8a5570');
+  grad.addColorStop(0.00, '#1d0b3e');
+  grad.addColorStop(0.30, '#5b2a8a');
+  grad.addColorStop(0.50, '#c94a7a');
+  grad.addColorStop(0.65, '#ff7a52');
+  grad.addColorStop(0.80, '#ffb347');
+  grad.addColorStop(0.92, '#ffd98a');
+  grad.addColorStop(1.00, '#7a4a68');
   g.fillStyle = grad; g.fillRect(0, 0, 1024, 512);
   const rg = g.createRadialGradient(700, 400, 10, 700, 400, 190);
   rg.addColorStop(0, 'rgba(255,240,180,0.95)');
@@ -474,11 +475,26 @@ function makeGlowTexture(){
   g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(c);
 }
+// Waterfall streaks — vertical white/blue streaks; the texture offset is
+// scrolled in animate() so the water looks like it is falling.
+function makeWaterfallTexture(){
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(170,220,255,0.9)'; g.fillRect(0, 0, 64, 256);
+  for(let i = 0; i < 42; i++){
+    const x = Math.random() * 64, w = 2 + Math.random() * 5;
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.9)' : 'rgba(120,190,255,0.7)';
+    g.fillRect(x, Math.random() * 256, w, 30 + Math.random() * 90);
+  }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; return tex;
+}
 
 const skyTex = makeSkyTexture();
 const grassTex = makeGrassTexture();
 const rockTex = makeRockTexture();
 const glowTex = makeGlowTexture();
+const waterfallTex = makeWaterfallTexture();
 
 // Sunset sky dome
 const sky = new THREE.Mesh(
@@ -502,7 +518,7 @@ function makeBlobShadow(r){
 const clouds = [];
 function makeCloud(x, y, z, s){
   const g = new THREE.Group();
-  const m = new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0.72, fog:true });
+  const m = new THREE.MeshBasicMaterial({ color:0xffe0c8, transparent:true, opacity:0.78, fog:true });
   [[0,0,0,2.4],[1.9,0.3,0.4,1.7],[-1.8,0.2,-0.3,1.6],[0.6,0.7,-0.5,1.4],[-0.9,0.5,0.7,1.2]].forEach(p => {
     const s2 = new THREE.Mesh(new THREE.SphereGeometry(p[3], 10, 8), m);
     s2.position.set(p[0], p[1], p[2]); s2.scale.y = 0.55; g.add(s2);
@@ -526,15 +542,39 @@ function makeTree(){
   c2.position.y = 4.0; t.add(c2);
   return t;
 }
+// BIG hero tree (reference: the lush canopy tree on the island) — a tall
+// brown trunk + 3-5 large green canopy spheres clustered on top.
+function makeBigTree(){
+  const t = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({ color:0x6b3d22, roughness:1, flatShading:true });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.75, 3.6, 7), trunkMat);
+  trunk.position.y = 1.8; t.add(trunk);
+  const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.35, 1.8, 6), trunkMat);
+  branch.position.set(0.7, 3.6, 0.2); branch.rotation.z = -0.6; t.add(branch);
+  const greens = [0x2f9e5f, 0x37b06b, 0x4fc46e, 0x2a8a52];
+  const blobs = [
+    [0, 5.2, 0, 2.6], [1.9, 4.4, 0.6, 1.9], [-1.8, 4.5, -0.4, 1.8],
+    [0.4, 4.2, -1.5, 1.6], [-0.6, 6.2, 0.5, 1.7],
+  ];
+  blobs.forEach(([x, y, z, r], i) => {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10),
+      new THREE.MeshStandardMaterial({ color:greens[i % greens.length], roughness:1, flatShading:true }));
+    b.position.set(x, y, z); b.scale.y = 0.82; t.add(b);
+  });
+  return t;
+}
 function makeMushroom(){
   const g = new THREE.Group();
   const stem = new THREE.Mesh(
     new THREE.CylinderGeometry(0.14, 0.2, 0.55, 8),
     new THREE.MeshStandardMaterial({ color:0xfff2d9, roughness:0.9 }));
   stem.position.y = 0.28; g.add(stem);
+  const capCols = Math.random() < 0.5
+    ? { color:0xb06fd8, emissive:0x7a2fd8 }   // glowing purple
+    : { color:0xffd166, emissive:0xff9d00 }; // glowing golden
   const cap = new THREE.Mesh(
     new THREE.SphereGeometry(0.42, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color:0xb06fd8, emissive:0x7a2fd8, emissiveIntensity:0.7, roughness:0.6 }));
+    new THREE.MeshStandardMaterial({ color:capCols.color, emissive:capCols.emissive, emissiveIntensity:0.8, roughness:0.6 }));
   cap.position.y = 0.55; g.add(cap);
   return g;
 }
@@ -605,6 +645,75 @@ function buildIsland(def, idx){
   tGlow.scale.set(2.6, 2.6, 1); tGlow.position.y = 4.4; tower.add(tGlow);
   tower.position.set(cx + px * 5, topY, cz + pz * 5);
   g.add(tower);
+  // BIG hero tree (reference: lush canopy tree on the island's back side).
+  // Back = past the center, away from spawn; try one side first, flip if it
+  // would crowd a crystal, the gate or a monster spawn.
+  const bdx = sdx / slen, bdz = sdz / slen; // spawn→center direction
+  const treeClear = (p) => {
+    if(def.gate && Math.hypot(p.x - def.gate[0], p.z - def.gate[1]) < 5) return false;
+    return def.crystals.every(c => Math.hypot(p.x - c[0], p.z - c[1]) > 3.5)
+      && def.monsters.every(m => Math.hypot(p.x - m[1], p.z - m[2]) > 3.0);
+  };
+  let tp = { x: cx + bdx * R * 0.52 + px * R * 0.35, z: cz + bdz * R * 0.52 + pz * R * 0.35 };
+  if(!treeClear(tp)) tp = { x: cx + bdx * R * 0.52 - px * R * 0.35, z: cz + bdz * R * 0.52 - pz * R * 0.35 };
+  if(!treeClear(tp)) tp = { x: cx + bdx * R * 0.52, z: cz + bdz * R * 0.52 };
+  const bigTree = makeBigTree();
+  bigTree.position.set(tp.x, topY, tp.z);
+  g.add(bigTree);
+  // WATERFALL (reference: water cascading off the island edge into the sky).
+  // A semi-transparent streaked plane on the rim; the texture scrolls in
+  // animate() so the water looks like it is falling.
+  const fallH = coneH + 2.3;
+  const fall = new THREE.Mesh(new THREE.PlaneGeometry(2.6, fallH),
+    new THREE.MeshBasicMaterial({ map:waterfallTex, transparent:true, opacity:0.75,
+      side:THREE.DoubleSide, depthWrite:false }));
+  fall.position.set(cx + px * R * 0.98, topY + 0.3 - fallH / 2, cz + pz * R * 0.98);
+  fall.rotation.y = Math.atan2(px, pz);
+  g.add(fall);
+  const fallFoam = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xdff2ff,
+    transparent:true, opacity:0.8, blending:THREE.AdditiveBlending, depthWrite:false }));
+  fallFoam.scale.set(3.0, 1.2, 1);
+  fallFoam.position.set(cx + px * R * 0.98, topY + 0.2, cz + pz * R * 0.98);
+  g.add(fallFoam);
+  // HANGING ROOTS / VINES under the rim (reference: dangling roots).
+  const rootMat = new THREE.MeshStandardMaterial({ color:0x4a2f1e, roughness:1, flatShading:true });
+  for(let i = 0; i < 5; i++){
+    const a = Math.random() * Math.PI * 2;
+    const len = 1.5 + Math.random() * 2.0;
+    const root = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.015, len, 5), rootMat);
+    const rr = R * (0.72 + Math.random() * 0.18);
+    root.position.set(cx + Math.cos(a) * rr, topY - 1.2 - len / 2, cz + Math.sin(a) * rr);
+    root.rotation.set((Math.random() - 0.5) * 0.25, 0, (Math.random() - 0.5) * 0.25);
+    g.add(root);
+  }
+  // STONE SHRINE with a GLOWING GOLDEN DOORWAY (reference: carved stone shrine).
+  // Opposite side from the crystal tower, door facing the island center.
+  const shrine = new THREE.Group();
+  const shrineStone = new THREE.MeshStandardMaterial({ color:0x9a8f7a, roughness:0.95, flatShading:true });
+  const shrineDark = new THREE.MeshStandardMaterial({ color:0x6b5f4a, roughness:1, flatShading:true });
+  const sBase = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 2.0), shrineDark);
+  sBase.position.y = 0.35; shrine.add(sBase);
+  const sBody = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.6, 1.4), shrineStone);
+  sBody.position.y = 2.0; shrine.add(sBody);
+  const sBand = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.25, 1.5), shrineDark);
+  sBand.position.y = 3.1; shrine.add(sBand);
+  const sRoof = new THREE.Mesh(new THREE.ConeGeometry(1.7, 1.0, 4), shrineDark);
+  sRoof.position.y = 3.8; sRoof.rotation.y = Math.PI / 4; shrine.add(sRoof);
+  const sDoor = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.9),
+    new THREE.MeshBasicMaterial({ color:0xffc21c, transparent:true, opacity:0.95 }));
+  sDoor.position.set(0, 1.55, 0.72); shrine.add(sDoor);
+  const sArch = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.12, 8, 16, Math.PI), shrineDark);
+  sArch.position.set(0, 2.5, 0.72); shrine.add(sArch);
+  [-0.62, 0.62].forEach(x => {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.9, 0.22), shrineDark);
+    p.position.set(x, 1.55, 0.72); shrine.add(p);
+  });
+  const sGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffb300,
+    transparent:true, opacity:0.7, blending:THREE.AdditiveBlending, depthWrite:false }));
+  sGlow.scale.set(2.2, 2.6, 1); sGlow.position.set(0, 1.6, 0.85); shrine.add(sGlow);
+  shrine.position.set(cx - px * 5, topY, cz - pz * 5);
+  shrine.lookAt(cx, topY, cz);
+  g.add(shrine);
   // A few small floating rock shards below the island
   for(let i = 0; i < 3; i++){
     const s = new THREE.Mesh(
@@ -652,13 +761,69 @@ function buildIsland(def, idx){
     rock2.rotation.set(Math.random() * 3, Math.random() * 3, 0);
     g.add(rock2);
   }
-  for(let i = 0; i < 4; i++){
+  let mushPlaced = 0;
+  for(let i = 0; i < 16 && mushPlaced < 4; i++){
     const a = Math.random() * Math.PI * 2, r = Math.random() * R * 0.7;
     const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
     if(!clearOf(x, z)) continue;
     const mush = makeMushroom();
     mush.position.set(x, topY, z);
+    mush.scale.setScalar(0.9 + Math.random() * 0.8); // some big glowing mushrooms
     g.add(mush);
+    mushPlaced++;
+  }
+  // DENSE colorful flowers + bushes (reference: the island is covered in them).
+  // Place-until-target loops (clearOf rejects ~half the random spots).
+  const flowerCols = [0xff8fb3, 0xffd166, 0xffffff, 0xc9a7ff, 0xff6b9d, 0x7dd3fc];
+  let flowersPlaced = 0;
+  for(let i = 0; i < 48 && flowersPlaced < 15; i++){
+    const a = Math.random() * Math.PI * 2, r = Math.random() * R * 0.85;
+    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    if(!clearOf(x, z)) continue;
+    const col = flowerCols[flowersPlaced % flowerCols.length];
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.10 + Math.random() * 0.05, 8, 6),
+      new THREE.MeshStandardMaterial({ color:col, emissive:col, emissiveIntensity:0.35, roughness:0.6 }));
+    f.position.set(x, topY + 0.12, z);
+    g.add(f);
+    flowersPlaced++;
+  }
+  let bushesPlaced = 0;
+  for(let i = 0; i < 20 && bushesPlaced < 3; i++){
+    const a = Math.random() * Math.PI * 2, r = Math.random() * R * 0.8;
+    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    if(!clearOf(x, z)) continue;
+    const bush = new THREE.Mesh(new THREE.SphereGeometry(0.5 + Math.random() * 0.4, 10, 8),
+      new THREE.MeshStandardMaterial({ color:0x2f9e5f, roughness:1, flatShading:true }));
+    bush.scale.y = 0.75;
+    bush.position.set(x, topY + 0.3, z);
+    g.add(bush);
+    bushesPlaced++;
+  }
+  // GLOWING PINK CRYSTALS on stone pedestals (reference: pink crystals).
+  const pinkMat = new THREE.MeshStandardMaterial({ color:0xff5fa2, emissive:0xff2e88,
+    emissiveIntensity:1.8, roughness:0.2, metalness:0.1, flatShading:true });
+  let pinkPlaced = 0;
+  for(let i = 0; i < 12 && pinkPlaced < 2; i++){
+    const a = Math.random() * Math.PI * 2, r = R * (0.45 + Math.random() * 0.3);
+    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    if(!clearOf(x, z)) continue;
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.6, 8),
+      new THREE.MeshStandardMaterial({ color:0x9a8f7a, roughness:0.95, flatShading:true }));
+    ped.position.set(x, topY + 0.3, z);
+    g.add(ped);
+    for(let j = 0; j < 3; j++){
+      const pc = new THREE.Mesh(new THREE.OctahedronGeometry(0.32 + Math.random() * 0.15, 0), pinkMat);
+      pc.scale.set(1, 2.0, 1);
+      pc.position.set(x + (Math.random() - 0.5) * 0.5, topY + 1.0 + Math.random() * 0.2, z + (Math.random() - 0.5) * 0.5);
+      pc.rotation.set(Math.random() * 0.4 - 0.2, Math.random() * 3, Math.random() * 0.4 - 0.2);
+      g.add(pc);
+    }
+    const pg = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xff5fa2,
+      transparent:true, opacity:0.5, blending:THREE.AdditiveBlending, depthWrite:false }));
+    pg.scale.set(1.8, 1.8, 1);
+    pg.position.set(x, topY + 1.1, z);
+    g.add(pg);
+    pinkPlaced++;
   }
   scene.add(g);
 }
@@ -739,15 +904,17 @@ function buildLumo(){
   // creature (body + face + crown + arms + feet) together, never apart.
   lumoVisual = new THREE.Group();
   lumo.add(lumoVisual);
-  // One shared crystal material for body + crown + arms + feet, so a skin
-  // recolors the whole creature in one place (eyes/smile keep their colors).
+  // One shared crystal material for body + crown + arms + feet + ears + tail,
+  // so a skin recolors the whole creature in one place (eyes/mouth keep theirs).
+  // Golden and slightly translucent, like the cinematic Lumo — light glows through.
   lumoBodyMat = new THREE.MeshStandardMaterial({ color:BASE_SKIN.color, emissive:BASE_SKIN.emissive,
-    emissiveIntensity:0.85, roughness:0.25, metalness:0.1, flatShading:true });
-  // BODY: a chubby ROUND crystal blob — warm orange, faceted, NOT a diamond.
-  // Matches the real Meshy Lumo: cute baby crystal creature, peach-orange glow.
+    emissiveIntensity:1.05, roughness:0.25, metalness:0.1, flatShading:true,
+    transparent:true, opacity:0.93 });
+  // BODY: a chubby ROUND crystal blob standing UPRIGHT on two legs — warm
+  // gold-amber, faceted, NOT a diamond, NOT squat. Matches the cinematic Lumo.
   lumoBody = new THREE.Mesh(new THREE.SphereGeometry(0.72, 14, 12), lumoBodyMat);
-  lumoBody.scale.set(1, 1.08, 0.95);
-  lumoBody.position.y = 1.05;
+  lumoBody.scale.set(1, 1.18, 0.95);
+  lumoBody.position.y = 1.12;
   lumoVisual.add(lumoBody);
   // CRYSTAL CROWN: 7 orange spikes fanning across the top of the head —
   // visible from ALL angles, so Lumo reads as Lumo even from behind.
@@ -767,6 +934,22 @@ function buildLumo(){
     s.scale.set(r, r * sy, r);
     s.position.set(x, y, z);
     s.rotation.z = rz; s.rotation.x = rx;
+    lumoVisual.add(s);
+  });
+  // POINTED CRYSTAL EARS (reference: fox-like golden crystal ears).
+  [-1, 1].forEach(side => {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.62, 6), lumoBodyMat);
+    ear.position.set(0.56 * side, 1.72, 0.05);
+    ear.rotation.z = -side * 0.5; // tilt outward
+    ear.rotation.x = -0.12;
+    lumoVisual.add(ear);
+  });
+  // Crystal spikes running DOWN THE BACK (reference: spikes along the spine).
+  [[1.55, -0.58, 0.09, 1.4], [1.18, -0.66, 0.10, 1.5], [0.80, -0.62, 0.09, 1.3]].forEach(([y, z, r, sy]) => {
+    const s = new THREE.Mesh(spikeGeo, lumoBodyMat);
+    s.scale.set(r, r * sy, r);
+    s.position.set(0, y, z);
+    s.rotation.x = 0.5; // tilt back-down
     lumoVisual.add(s);
   });
   // EYES (FRONT ONLY, like the real asset): HUGE amber-brown eyes with dark
@@ -790,24 +973,27 @@ function buildLumo(){
   const browMat = new THREE.MeshBasicMaterial({ color:0x4a2608 });
   [-0.27, 0.27].forEach(x => {
     const brow = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.028, 6, 12, Math.PI), browMat);
-    brow.position.set(x, 1.62, 0.44);
+    brow.position.set(x, 1.62, 0.57); // on the face surface of the taller body
     brow.rotation.z = -Math.sign(x) * 0.12;
     lumoVisual.add(brow);
   });
-  // SMILE: small open red-orange mouth.
-  const smile = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10),
-    new THREE.MeshStandardMaterial({ color:0xd43d1a, roughness:0.4,
-      emissive:0x5a0f00, emissiveIntensity:0.5 }));
-  smile.scale.set(1.3, 0.75, 0.6);
-  smile.position.set(0, 1.03, 0.63);
-  lumoVisual.add(smile);
-  // ARMS: stubby rounded nubs on the sides.
+  // OPEN MOUTH: small surprised/cute open mouth (dark red oval).
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.10, 12, 10),
+    new THREE.MeshStandardMaterial({ color:0x8a1500, roughness:0.4,
+      emissive:0x3a0800, emissiveIntensity:0.6 }));
+  mouth.scale.set(1.0, 1.35, 0.5);
+  mouth.position.set(0, 1.00, 0.64);
+  lumoVisual.add(mouth);
+  // ARMS RAISED UP in celebration (reference: both paws up in the air).
   [-1, 1].forEach(side => {
     const arm = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 10), lumoBodyMat);
-    arm.scale.set(1, 1.4, 0.9);
-    arm.position.set(0.72 * side, 0.95, 0);
-    arm.rotation.z = -side * 0.5;
+    arm.scale.set(1, 1.7, 0.9);
+    arm.position.set(0.58 * side, 1.62, 0.05);
+    arm.rotation.z = -side * 0.85; // long axis points up-outward
     lumoVisual.add(arm);
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), lumoBodyMat);
+    paw.position.set(0.86 * side, 1.98, 0.05);
+    lumoVisual.add(paw);
   });
   // FEET: stubby rounded feet at the bottom, resting on the ground.
   [-0.28, 0.28].forEach(x => {
@@ -816,6 +1002,20 @@ function buildLumo(){
     foot.position.set(x, 0.22, 0.08);
     lumoVisual.add(foot);
   });
+  // FLUFFY CRYSTAL TAIL: tapered golden crystal tail curving up behind him,
+  // with a glowing fluffy tip (reference: the tail is a signature feature).
+  const tailSeg = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.15, 8), lumoBodyMat);
+  tailSeg.position.set(0, 0.95, -0.72);
+  tailSeg.rotation.x = -0.85; // leans up-back
+  lumoVisual.add(tailSeg);
+  const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.30, 12, 10),
+    new THREE.MeshStandardMaterial({ color:0xffe9a8, emissive:0xffb300, emissiveIntensity:1.4,
+      roughness:0.3, flatShading:true }));
+  tailTip.position.set(0, 1.35, -1.12);
+  lumoVisual.add(tailTip);
+  const tailGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffb300,
+    transparent:true, opacity:0.55, blending:THREE.AdditiveBlending, depthWrite:false }));
+  tailGlow.scale.set(1.4, 1.4, 1); tailGlow.position.set(0, 1.35, -1.12); lumoVisual.add(tailGlow);
   // Warm halo
   lumoGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:BASE_SKIN.glow,
     transparent:true, opacity:0.6, blending:THREE.AdditiveBlending, depthWrite:false }));
@@ -1194,8 +1394,8 @@ function buySkin(id){
 function equipSkin(id){
   state.equippedSkin = id;
   const s = id === 'default' ? BASE_SKIN : SKINS[id];
-  // Shared body material recolors body + crown + arms + feet in one place;
-  // eyes/smile keep their colors on every skin.
+  // Shared body material recolors body + crown + arms + feet + ears + tail in
+  // one place; eyes/mouth keep their colors on every skin.
   lumoBodyMat.color.setHex(s.color);
   lumoBodyMat.emissive.setHex(s.emissive);
   lumoGlow.material.color.setHex(s.glow);
@@ -1572,6 +1772,7 @@ function animate(){
     c.position.x += dt * 0.7;
     if(c.position.x > 170) c.position.x = -170;
   }
+  if(waterfallTex.offset) waterfallTex.offset.y -= dt * 0.55; // falling water
   for(const cr of crystals){
     if(!cr.taken){
       cr.mesh.rotation.y += dt * 1.5;
