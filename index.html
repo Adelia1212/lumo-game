@@ -324,6 +324,9 @@ let yaw = 0, pitch = 0.20;
 let invulnT = 0;
 let mouseDown = false, attackHeld = false, jumpQueued = false;
 let walkPhase = 0; // walk-cycle clock (advances only while moving)
+let walkBlend = 0; // 0..1 walk-pose weight: rises fast while moving, decays over
+  // ~0.15s when stopped, so the walk pose lingers instead of snapping to idle
+  // between key taps (taps flicker `moving` false and used to reset the pose)
 let blinkT = 2.5, blinkLeft = 0; // time until next blink / time left in current blink
 const keys = {};
 const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -878,7 +881,10 @@ function buildGate(def, idx){
   });
   const arch = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.45, 10, 24, Math.PI), pillarMat);
   arch.position.y = 5.2; g.add(arch);
-  const portalMat = new THREE.MeshBasicMaterial({ color:0x9d6bff, transparent:true, opacity:0.10,
+  // CLOSED gate: a solid dark-red barrier (opacity 0.45), NOT an inviting
+  // open doorway — so the player can see at a glance that it is locked.
+  // activateGate() recolors it gold when it opens.
+  const portalMat = new THREE.MeshBasicMaterial({ color:0x8a2438, transparent:true, opacity:0.45,
     side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
   const portal = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 5.0), portalMat);
   portal.position.y = 2.6; g.add(portal);
@@ -1225,7 +1231,7 @@ initParticles();
 const flames = [];
 const FLAME_COLORS = [0xffdd44, 0xff9933, 0xff6611, 0xffcc66];
 function initFlames(){
-  for(let i = 0; i < 48; i++){
+  for(let i = 0; i < 80; i++){
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xff9933,
       transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false }));
     s.visible = false; scene.add(s);
@@ -1233,29 +1239,58 @@ function initFlames(){
   }
 }
 initFlames();
+// Visible FIRE CONE — a translucent orange cone from Lumo's mouth along the
+// aim direction, shown ONLY while breathing. This guarantees the breath reads
+// as FIRE even at a glance, even if individual flame sprites are hard to see.
+// Apex (narrow end) sits at the mouth; the cone widens forward. It spans the
+// FULL 7-unit damage range so it reads as a breath STREAM, not a small blob.
+const FIRE_CONE_LEN = 7.0;
+const fireCone = new THREE.Group();
+fireCone.visible = false;
+function makeFireConeMesh(radius, color, opacity){
+  const m = new THREE.Mesh(
+    new THREE.ConeGeometry(radius, FIRE_CONE_LEN, 20, 1, true),
+    new THREE.MeshBasicMaterial({ color, transparent:true, opacity,
+      blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; // apex points -Z (back toward the mouth)
+  m.position.z = FIRE_CONE_LEN / 2; // apex lands exactly at the group origin (the mouth)
+  return m;
+}
+fireCone.add(makeFireConeMesh(1.9, 0xff7722, 0.35));
+fireCone.add(makeFireConeMesh(1.1, 0xffcc33, 0.5));
+scene.add(fireCone);
 let fireSfxT = 0;
 function breathFire(dt){
   if(!state.started || state.paused || state.won) return;
-  // Aim = where the camera looks; mouth = Lumo's face in world space.
-  const dir = new THREE.Vector3();
-  camera.getWorldDirection(dir);
+  // Aim = LUMO'S FACING — never the camera. The camera yaw is independent
+  // (drag to look around), so aiming from the camera used to make the fire
+  // shoot out of his BACK. Lumo's forward in world space is
+  // (sin(rotY), 0, cos(rotY)) — the same forward the mouth offset uses —
+  // so the fire always leaves his face and follows wherever he turns/moves.
+  const dir = new THREE.Vector3(Math.sin(lumo.rotation.y), 0, Math.cos(lumo.rotation.y));
   const mouth = new THREE.Vector3(
-    player.pos.x + Math.sin(lumo.rotation.y) * 0.62,
+    player.pos.x + dir.x * 0.95,
     player.pos.y + 1.02,
-    player.pos.z + Math.cos(lumo.rotation.y) * 0.62);
-  // Spawn a fan of flame sprites from the mouth, every frame while breathing.
+    player.pos.z + dir.z * 0.95);
+  // Show the fire cone from the mouth along the aim direction.
+  fireCone.visible = true;
+  fireCone.position.copy(mouth);
+  fireCone.lookAt(mouth.x + dir.x, mouth.y + dir.y, mouth.z + dir.z);
+  // Spawn a fan of BIG flame sprites from the mouth, every frame while breathing.
   let spawned = 0;
   for(const f of flames){
-    if(spawned >= 5) break;
+    if(spawned >= 8) break;
     if(f.life > 0) continue;
-    f.life = f.maxLife = 0.35 + Math.random() * 0.15;
+    f.life = f.maxLife = 0.9 + Math.random() * 0.3; // 0.9-1.2s: at 13-19 u/s a flame
+    // travels 12-23 units and is still clearly visible past the full 7.5-unit
+    // damage cone — a STREAM of fire over a distance, not a puff at the mouth
     f.sprite.visible = true;
     f.sprite.material.color.setHex(FLAME_COLORS[Math.floor(Math.random() * FLAME_COLORS.length)]);
     f.sprite.material.opacity = 0.9;
     f.sprite.position.copy(mouth);
-    const sc = 0.5 + Math.random() * 0.5;
+    const sc = 1.0 + Math.random() * 0.6; // big from birth (was 0.5-1.0)
     f.sprite.scale.set(sc, sc, 1);
-    f.grow = 1.6 + Math.random() * 0.8;
+    f.grow = 2.5 + Math.random() * 0.5; // grows fast — flames get LARGE
     f.vel.copy(dir).multiplyScalar(13 + Math.random() * 6);
     f.vel.x += (Math.random() - 0.5) * 3;
     f.vel.y += Math.random() * 1.5 + 0.3;
@@ -1372,6 +1407,10 @@ function hurtPlayer(dmg){
   updateHUD();
 }
 function respawn(){
+  // Clear any banner (e.g. the defeat banner) — it must not linger stale
+  // on screen after Lumo is already back on his feet.
+  clearTimeout(bannerTimer);
+  document.getElementById('banner').classList.remove('show');
   const def = ISLANDS[state.island];
   player.pos.set(def.spawn[0], def.topY + 0.1, def.spawn[1]);
   player.vel.set(0, 0, 0);
@@ -1406,24 +1445,35 @@ function collectCrystal(c){
   }
   updateHUD();
 }
+let lastGateMsgT = 0; // throttle for the locked-gate message (ms, performance.now)
 function checkGate(){
   if(state.island >= ISLANDS.length - 1) return;
-  if(!state.gateOpen[state.island]) return;
   const g = gates[state.island];
-  if(!g || !g.active) return;
+  if(!g) return;
   const d = Math.hypot(player.pos.x - g.pos.x, player.pos.z - g.pos.z);
-  if(d < 2.4 && Math.abs(player.pos.y - g.pos.y) < 3){
-    state.island++;
-    const def = ISLANDS[state.island];
-    player.pos.set(def.spawn[0], def.topY + 0.1, def.spawn[1]);
-    player.vel.set(0, 0, 0);
-    yaw = 0; pitch = 0.20;
-    showBanner(def.name, ISLAND_SUBTITLES[state.island]);
-    sfx('gate');
-    const p = player.pos.clone(); p.y += 1.5;
-    burst(p, 0x9d6bff, 20, 8);
-    updateHUD();
+  if(d >= 2.4 || Math.abs(player.pos.y - g.pos.y) >= 3) return;
+  if(!state.gateOpen[state.island] || !g.active){
+    // Closed gate: the player walked into it, so SAY why it won't open
+    // (throttled to once per 3s so it doesn't spam every frame).
+    const now = performance.now();
+    if(now - lastGateMsgT > 3000){
+      lastGateMsgT = now;
+      const def = ISLANDS[state.island];
+      showBanner('🔒 Gate locked!', 'Collect all crystals on this island first (' +
+        state.crystalsByIsland[state.island] + '/' + def.crystals.length + ')');
+    }
+    return;
   }
+  state.island++;
+  const def = ISLANDS[state.island];
+  player.pos.set(def.spawn[0], def.topY + 0.1, def.spawn[1]);
+  player.vel.set(0, 0, 0);
+  yaw = 0; pitch = 0.20;
+  showBanner(def.name, ISLAND_SUBTITLES[state.island]);
+  sfx('gate');
+  const p = player.pos.clone(); p.y += 1.5;
+  burst(p, 0x9d6bff, 20, 8);
+  updateHUD();
 }
 function winGame(){
   if(state.won) return;
@@ -1495,8 +1545,12 @@ function equipSkin(id){
 
 // ---------------- HUD ----------------
 function updateHUD(){
-  document.getElementById('hp-fill').style.width = (state.hp / state.maxHp * 100) + '%';
-  document.getElementById('hp-text').textContent = Math.ceil(state.hp) + ' / ' + state.maxHp;
+  // One source of truth for HP: the bar width and the HP text both come from
+  // the same rounded value, so they can never disagree.
+  const hpNow = Math.ceil(state.hp);
+  const hpPct = Math.max(0, Math.min(100, hpNow / state.maxHp * 100));
+  document.getElementById('hp-fill').style.width = hpPct + '%';
+  document.getElementById('hp-text').textContent = hpNow + ' / ' + state.maxHp;
   document.getElementById('level-num').textContent = state.level;
   document.getElementById('crystal-count').textContent = state.crystals + '/' + TOTAL_CRYSTALS;
   document.getElementById('coin-count').textContent = state.coins;
@@ -1641,9 +1695,9 @@ function startGame(){
 
 // ---------------- Per-frame updates ----------------
 // ---------------- Blink ----------------
-// A real character blinks. Every 2-4s (randomized) the eyes squash shut for
-// ~120ms, then open again. Runs from animate(), so it works on the title
-// screen, while idle, and while walking.
+// A real character blinks. Every 1.5-3s (randomized) the eyes squash shut for
+// ~200ms — long and frequent enough to actually SEE — then open again.
+// Runs from animate(), so it works on the title screen, while idle, and while walking.
 function updateBlink(dt){
   if(lumoEyes.length === 0) return;
   if(blinkLeft > 0){
@@ -1660,8 +1714,8 @@ function updateBlink(dt){
   }
   blinkT -= dt;
   if(blinkT <= 0){
-    blinkLeft = 0.12; // blink lasts ~120ms
-    blinkT = 2 + Math.random() * 2; // next blink in 2-4s
+    blinkLeft = 0.20; // blink lasts ~200ms — visible, not a flicker
+    blinkT = 1.5 + Math.random() * 1.5; // next blink in 1.5-3s
     for(const e of lumoEyes){
       e.eye.scale.set(1, 0.1, 0.6); // squash shut
       e.pupil.scale.set(1, 0.1, 0.5);
@@ -1704,32 +1758,37 @@ function updatePlayer(dt){
   // body SQUASHES & STRETCHES and TWISTS with every step. Idle = gentle breathing.
   const moving = move.lengthSq() > 0.01;
   walkPhase += dt * (moving ? 11 : 0); // ~1.75 steps/sec at full speed
+  if(moving) walkBlend = Math.min(1, walkBlend + dt * 20);
+  else walkBlend = Math.max(0, walkBlend - dt / 0.15);
+  const wb = walkBlend; // walk-pose weight (1 = full stride, 0 = idle)
   const step = Math.sin(walkPhase);
   const step2 = Math.sin(walkPhase * 2);
-  if(moving && player.grounded){
+  if(wb > 0 && player.grounded){
     // Feet: alternate lift + forward/back swing (left foot phase 0, right foot phase PI).
     lumoFeet.forEach((f, i) => {
       const ph = walkPhase + i * Math.PI;
-      f.mesh.position.z = f.baseZ + Math.sin(ph) * 0.30; // swing forward/back
-      f.mesh.position.y = f.baseY + Math.max(0, Math.cos(ph)) * 0.30; // bigger lift on the step
+      f.mesh.position.z = f.baseZ + Math.sin(ph) * 0.38 * wb; // swing forward/back
+      f.mesh.position.y = f.baseY + Math.max(0, Math.cos(ph)) * 0.38 * wb; // bigger lift on the step
     });
     // Body: bigger bob twice per cycle (once per footfall) + side sway + forward lean.
-    lumoVisual.position.y = Math.abs(step2) * 0.15;
-    lumoVisual.rotation.z = step * 0.09; // bigger side sway
-    lumoVisual.rotation.x = 0.08; // lean into the run
+    lumoVisual.position.y = Math.abs(step2) * 0.18 * wb;
+    lumoVisual.rotation.z = step * 0.09 * wb; // bigger side sway
+    lumoVisual.rotation.x = 0.08 * wb; // lean into the run
     // SQUASH & STRETCH: body squashes on each footfall and stretches between
     // steps — the classic "alive" cue. 1 at each footfall, 0 mid-stride.
+    // Full-walk scale lerped from (1,1,1) by wb so the pose fades out smoothly.
     const squashAmt = Math.abs(Math.sin(walkPhase));
-    lumoVisual.scale.set(0.97 + 0.09 * squashAmt, 1.06 - 0.18 * squashAmt, 0.97 + 0.09 * squashAmt);
+    const sqX = 0.96 + 0.10 * squashAmt, sqY = 1.06 - 0.22 * squashAmt;
+    lumoVisual.scale.set(1 + (sqX - 1) * wb, 1 + (sqY - 1) * wb, 1 + (sqX - 1) * wb);
     // BODY TWIST: shoulders/hips counter-rotate with the steps.
-    lumoVisual.rotation.y = step * 0.15;
+    lumoVisual.rotation.y = step * 0.20 * wb;
     // Arms (hanging at the sides): big pendulum swing opposite to the feet.
     lumoArms.forEach((a, i) => {
-      a.mesh.rotation.x = Math.sin(walkPhase + i * Math.PI) * 0.5;
+      a.mesh.rotation.x = Math.sin(walkPhase + i * Math.PI) * 0.65 * wb;
     });
     lumoPaws.forEach((p, i) => {
-      p.mesh.position.z = p.baseZ + Math.sin(walkPhase + i * Math.PI) * 0.12;
-      p.mesh.position.y = p.baseY + Math.abs(Math.sin(walkPhase + i * Math.PI)) * 0.04;
+      p.mesh.position.z = p.baseZ + Math.sin(walkPhase + i * Math.PI) * 0.12 * wb;
+      p.mesh.position.y = p.baseY + Math.abs(Math.sin(walkPhase + i * Math.PI)) * 0.04 * wb;
     });
   } else if(!player.grounded){
     // Airborne: feet tuck up, body stretches, arms lift up.
@@ -1761,6 +1820,7 @@ function updatePlayer(dt){
     lumoShadow.visible = false;
   }
   if(mouseDown || attackHeld) breathFire(dt);
+  else fireCone.visible = false; // cone only while breathing; spawned flames finish on their own
 }
 function updateCamera(){
   const camDist = 7.5;
@@ -1823,16 +1883,20 @@ function updateMonsters(dt, t){
     // so the player is never hit by an enemy they cannot see.
     const camDir = new THREE.Vector3();
     camera.getWorldDirection(camDir); camDir.y = 0;
-    let inFront = true;
+    let inFront = true, inFrontStrict = true;
     if(camDir.lengthSq() > 0.001 && dist > 0.01){
       camDir.normalize();
       const toMo = mo.mesh.position.clone().sub(camera.position); toMo.y = 0;
-      inFront = toMo.lengthSq() < 0.01 || camDir.dot(toMo.normalize()) > -0.1;
+      if(toMo.lengthSq() >= 0.01){
+        const d = camDir.dot(toMo.normalize());
+        inFront = d > -0.1; // chase if roughly in view
+        inFrontStrict = d >= 0; // DAMAGE only if truly in front of the camera plane
+      }
     }
     let moveDir = null, spd = 0;
     if(dist < 8 && inFront && player.pos.y > def.topY - 2 && player.pos.y < def.topY + 6){
       moveDir = toPlayer.normalize(); spd = mo.cfg.speed;
-      if(dist < mo.cfg.radius + 1.2 && mo.attackCd <= 0){
+      if(dist < mo.cfg.radius + 1.2 && mo.attackCd <= 0 && inFrontStrict){
         mo.attackCd = 1.6;
         hurtPlayer(mo.cfg.damage);
       }
@@ -1855,6 +1919,20 @@ function updateMonsters(dt, t){
         mo.mesh.position.z = def.center[2] + dz / d * (def.radius - 1.2);
       }
       mo.mesh.rotation.y = Math.atan2(moveDir.x, moveDir.z);
+    }
+    // Minimum separation from Lumo: a monster can reach him and hit him, but
+    // it can never overlap and swallow him whole (that hid Lumo completely).
+    if(mo.island === state.island){
+      const sx = mo.mesh.position.x - player.pos.x, sz = mo.mesh.position.z - player.pos.z;
+      const sd = Math.hypot(sx, sz);
+      if(sd < 1.2){
+        if(sd > 0.001){
+          mo.mesh.position.x = player.pos.x + sx / sd * 1.2;
+          mo.mesh.position.z = player.pos.z + sz / sd * 1.2;
+        } else {
+          mo.mesh.position.x = player.pos.x + 1.2;
+        }
+      }
     }
     mo.mesh.position.y = def.topY + Math.abs(Math.sin(t * 0.003 + mo.home.x)) * 0.12;
     mo.shadow.position.set(mo.mesh.position.x, def.topY + 0.06, mo.mesh.position.z);
@@ -1914,6 +1992,9 @@ function animate(){
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = performance.now();
+  // The fire cone is re-shown by breathFire while the button is held; hide it
+  // here so it never lingers on the title screen, while paused, or after a win.
+  fireCone.visible = false;
   // Ambient motion (always runs, even on the title screen)
   for(const c of clouds){
     c.position.x += dt * 0.7;
