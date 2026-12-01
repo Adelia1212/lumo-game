@@ -13,7 +13,12 @@
   .hidden { display:none !important; }
 
   /* ---------- HUD ---------- */
-  #hud { position:fixed; inset:0; pointer-events:none; z-index:10; }
+  /* z-index 25 sits ABOVE the pause/title/shop overlays (z-index 20) so the
+     mute + shop buttons stay clickable when paused. The HUD starts hidden
+     (class="hidden") until the game starts, so it never covers the title
+     screen; #hud itself has pointer-events:none, only #hud-top-right takes
+     clicks, so this cannot block any overlay button. */
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:25; }
   #hud-top-left { position:absolute; top:14px; left:14px; display:flex; flex-direction:column; gap:8px; }
   #hp-wrap { width:220px; height:22px; background:rgba(0,0,0,.55); border:2px solid rgba(255,255,255,.35);
     border-radius:12px; overflow:hidden; position:relative; }
@@ -231,6 +236,7 @@
     <div class="shop-title">⏸ Paused</div>
     <p class="game-desc">Click below to lock the mouse and keep playing.</p>
     <button class="big-btn" id="btn-resume">▶ &nbsp;RESUME</button>
+    <div class="tiny-note">M — mute / unmute &nbsp;•&nbsp; Esc — resume</div>
   </div>
 </div>
 
@@ -277,7 +283,7 @@ const SKINS = {
 };
 
 const MONSTER_TYPES = {
-  minion:  { hp:20,  speed:2.2, damage:3,  coins:5,  radius:0.85, color:0xa55eea, eye:0xff5a5a, scale:1.0 },
+  minion:  { hp:20,  speed:2.2, damage:3,  coins:5,  radius:0.70, color:0xa55eea, eye:0xffdd00, scale:1.0 },
   monster: { hp:45,  speed:2.2, damage:6,  coins:10, radius:1.3,  color:0xe74c3c, eye:0xffdd55, scale:1.5 },
   boss:    { hp:200, speed:1.6, damage:12, coins:50, radius:2.4,  color:0x7b1e7b, eye:0xff2222, scale:2.4 },
 };
@@ -660,21 +666,30 @@ function buildIsland(def, idx){
   const bigTree = makeBigTree();
   bigTree.position.set(tp.x, topY, tp.z);
   g.add(bigTree);
-  // WATERFALL (reference: water cascading off the island edge into the sky).
-  // A semi-transparent streaked plane on the rim; the texture scrolls in
-  // animate() so the water looks like it is falling.
+  // WATERFALLS (reference: water cascading off the island edge into the sky).
+  // Two per island, wider (3.5) and more opaque (0.9) than the old single
+  // 2.6-wide 0.75 fall. The main fall sits on the far rim in the player's
+  // starting view (the spawn→center direction), offset ~34° so it is NOT
+  // hidden directly behind the gate — the gate sits exactly on that line
+  // and is wider than the fall. The second fall is on the opposite rim so
+  // water is visible from more angles. The texture scrolls in animate()
+  // so the water looks like it is falling.
   const fallH = coneH + 2.3;
-  const fall = new THREE.Mesh(new THREE.PlaneGeometry(2.6, fallH),
-    new THREE.MeshBasicMaterial({ map:waterfallTex, transparent:true, opacity:0.75,
-      side:THREE.DoubleSide, depthWrite:false }));
-  fall.position.set(cx + px * R * 0.98, topY + 0.3 - fallH / 2, cz + pz * R * 0.98);
-  fall.rotation.y = Math.atan2(px, pz);
-  g.add(fall);
-  const fallFoam = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xdff2ff,
-    transparent:true, opacity:0.8, blending:THREE.AdditiveBlending, depthWrite:false }));
-  fallFoam.scale.set(3.0, 1.2, 1);
-  fallFoam.position.set(cx + px * R * 0.98, topY + 0.2, cz + pz * R * 0.98);
-  g.add(fallFoam);
+  const rot2 = (x, z, a) => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)];
+  const fallDirs = [rot2(bdx, bdz, 0.6), rot2(-bdx, -bdz, 0.6)];
+  fallDirs.forEach(([fx, fz]) => {
+    const fall = new THREE.Mesh(new THREE.PlaneGeometry(3.5, fallH),
+      new THREE.MeshBasicMaterial({ map:waterfallTex, transparent:true, opacity:0.9,
+        side:THREE.DoubleSide, depthWrite:false }));
+    fall.position.set(cx + fx * R * 0.98, topY + 0.3 - fallH / 2, cz + fz * R * 0.98);
+    fall.rotation.y = Math.atan2(fx, fz);
+    g.add(fall);
+    const fallFoam = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xdff2ff,
+      transparent:true, opacity:0.8, blending:THREE.AdditiveBlending, depthWrite:false }));
+    fallFoam.scale.set(3.6, 1.2, 1);
+    fallFoam.position.set(cx + fx * R * 0.98, topY + 0.2, cz + fz * R * 0.98);
+    g.add(fallFoam);
+  });
   // HANGING ROOTS / VINES under the rim (reference: dangling roots).
   const rootMat = new THREE.MeshStandardMaterial({ color:0x4a2f1e, roughness:1, flatShading:true });
   for(let i = 0; i < 5; i++){
@@ -945,7 +960,12 @@ function buildLumo(){
     lumoVisual.add(ear);
   });
   // Crystal spikes running DOWN THE BACK (reference: spikes along the spine).
-  [[1.55, -0.58, 0.09, 1.4], [1.18, -0.66, 0.10, 1.5], [0.80, -0.62, 0.09, 1.3]].forEach(([y, z, r, sy]) => {
+  // Positions computed from the body ellipsoid (sphere r 0.72, scaled
+  // 1/1.18/0.95, center y 1.12): each spike's back tip sticks out >=0.15
+  // past the body surface at its height, and its front tip stays embedded
+  // in the body. (The old spikes sat at z -0.58..-0.66, barely past the
+  // surface, so they were invisible from behind.)
+  [[1.55, -0.72, 0.14, 2.0], [1.18, -0.80, 0.14, 1.8], [0.80, -0.74, 0.13, 1.7]].forEach(([y, z, r, sy]) => {
     const s = new THREE.Mesh(spikeGeo, lumoBodyMat);
     s.scale.set(r, r * sy, r);
     s.position.set(0, y, z);
@@ -985,14 +1005,18 @@ function buildLumo(){
   mouth.position.set(0, 1.00, 0.64);
   lumoVisual.add(mouth);
   // ARMS RAISED UP in celebration (reference: both paws up in the air).
+  // Thick arms (r 0.26) whose lower end sits inside the body and whose upper
+  // end overlaps the paw, so they read as connected limbs — not floating
+  // balls on thin stalks. Slight forward tilt so they read from the front too.
   [-1, 1].forEach(side => {
-    const arm = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 10), lumoBodyMat);
+    const arm = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), lumoBodyMat);
     arm.scale.set(1, 1.7, 0.9);
-    arm.position.set(0.58 * side, 1.62, 0.05);
+    arm.position.set(0.55 * side, 1.55, 0.10);
     arm.rotation.z = -side * 0.85; // long axis points up-outward
+    arm.rotation.x = 0.15; // slight forward tilt
     lumoVisual.add(arm);
-    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), lumoBodyMat);
-    paw.position.set(0.86 * side, 1.98, 0.05);
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), lumoBodyMat);
+    paw.position.set(0.90 * side, 1.88, 0.15);
     lumoVisual.add(paw);
   });
   // FEET: stubby rounded feet at the bottom, resting on the ground.
@@ -1004,18 +1028,22 @@ function buildLumo(){
   });
   // FLUFFY CRYSTAL TAIL: tapered golden crystal tail curving up behind him,
   // with a glowing fluffy tip (reference: the tail is a signature feature).
-  const tailSeg = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.15, 8), lumoBodyMat);
-  tailSeg.position.set(0, 0.95, -0.72);
+  // Bigger than before and tilted SIDEWAYS (rotation.z) so the glowing tip
+  // pokes out past the body's silhouette instead of hiding dead-center
+  // behind the body, where the wider body occluded it from the camera.
+  const tailSeg = new THREE.Mesh(new THREE.ConeGeometry(0.30, 1.4, 8), lumoBodyMat);
+  tailSeg.position.set(-0.25, 1.2, -0.75);
   tailSeg.rotation.x = -0.85; // leans up-back
+  tailSeg.rotation.z = 0.35; // tilts sideways — tip exits the body's silhouette
   lumoVisual.add(tailSeg);
-  const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.30, 12, 10),
-    new THREE.MeshStandardMaterial({ color:0xffe9a8, emissive:0xffb300, emissiveIntensity:1.4,
+  const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10),
+    new THREE.MeshStandardMaterial({ color:0xffe9a8, emissive:0xffb300, emissiveIntensity:2.0,
       roughness:0.3, flatShading:true }));
-  tailTip.position.set(0, 1.35, -1.12);
+  tailTip.position.set(-0.49, 1.63, -1.24);
   lumoVisual.add(tailTip);
   const tailGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffb300,
-    transparent:true, opacity:0.55, blending:THREE.AdditiveBlending, depthWrite:false }));
-  tailGlow.scale.set(1.4, 1.4, 1); tailGlow.position.set(0, 1.35, -1.12); lumoVisual.add(tailGlow);
+    transparent:true, opacity:0.7, blending:THREE.AdditiveBlending, depthWrite:false }));
+  tailGlow.scale.set(2.0, 2.0, 1); tailGlow.position.set(-0.49, 1.63, -1.24); lumoVisual.add(tailGlow);
   // Warm halo
   lumoGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:BASE_SKIN.glow,
     transparent:true, opacity:0.6, blending:THREE.AdditiveBlending, depthWrite:false }));
@@ -1075,11 +1103,23 @@ function buildMonsters(){
           g.add(spike);
         }
       }
-      [-0.3, 0.3].forEach(ex => {
-        const e = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8),
+      // Big bright eyes, pushed out to the body surface so they read as a
+      // creature's face — the old 0.14 eyes sat almost fully buried in the
+      // body and looked like tiny dots on a plain gem.
+      const eyeR = type === 'minion' ? 0.20 : 0.14;
+      [-0.32, 0.32].forEach(ex => {
+        const e = new THREE.Mesh(new THREE.SphereGeometry(eyeR, 8, 8),
           new THREE.MeshBasicMaterial({ color:t.eye }));
-        e.position.set(ex * t.radius, t.radius * 1.35, t.radius * 0.75); g.add(e);
+        e.position.set(ex * t.radius, t.radius * 1.30, t.radius * 0.85); g.add(e);
       });
+      // Dark belly patch on minions — breaks up the plain-gem silhouette.
+      if(type === 'minion'){
+        const belly = new THREE.Mesh(new THREE.SphereGeometry(t.radius * 0.45, 10, 8),
+          new THREE.MeshStandardMaterial({ color:0x2a1a4a, roughness:0.9, flatShading:true }));
+        belly.scale.set(1, 0.7, 0.5);
+        belly.position.set(0, t.radius * 0.55, t.radius * 0.75);
+        g.add(belly);
+      }
       g.position.set(x, def.topY, z);
       scene.add(g);
       const shadow = makeBlobShadow(t.radius * 1.1);
