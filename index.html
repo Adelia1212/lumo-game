@@ -189,7 +189,7 @@
     <div class="shop-coins">Your coins: 🪙 <span id="shop-coins">0</span></div>
     <div class="skin-cards">
       <div class="skin-card">
-        <div class="skin-swatch" style="background:radial-gradient(circle at 35% 35%, #fff3b0, #ffd94a 55%, #ff9d2e)"></div>
+        <div class="skin-swatch" style="background:radial-gradient(circle at 35% 35%, #ffd9a0, #ff9a3c 55%, #e86a00)"></div>
         <h3>Default Lumo</h3>
         <p>The little light, as always. No bonus — pure and bright.</p>
         <div class="skin-price">Owned</div>
@@ -270,10 +270,10 @@ const TOTAL_CRYSTALS = 12;
 const LEVEL_STEP = 3;          // crystals needed per level
 const MAX_LEVEL = 5;
 
-const BASE_SKIN = { color:0xffe9a8, glow:0xffd27a, emissive:0xffb347 };
+const BASE_SKIN = { color:0xffb347, glow:0xff9a3c, emissive:0xff7a1a }; // warm orange crystal, like the real Meshy Lumo
 const SKINS = {
   golden: { name:'Golden Lumo', price:25, desc:'+50% attack damage', color:0xffc21c, glow:0xffb300, emissive:0xff9d00 },
-  shadow: { name:'Shadow Lumo', price:45, desc:'+30% speed, +50 max HP', color:0x7a4de8, glow:0x9d6bff, emissive:0x6a2fe0 },
+  shadow: { name:'Shadow Lumo', price:45, desc:'+30% speed, +50 max HP', color:0x5a2a8a, glow:0xb06bff, emissive:0x7a3fd8 },
 };
 
 const MONSTER_TYPES = {
@@ -355,11 +355,11 @@ function sfx(name){
   if(!audioCtx) return;
   switch(name){
     case 'shoot':    tone(880, 0.12, 'square', 0.12, 220); break;
-    case 'hit':      tone(200, 0.08, 'square', 0.20, 90); break;
-    case 'enemyDie': tone(400, 0.30, 'sawtooth', 0.22, 60); break;
+    case 'hit':      tone(200, 0.08, 'square', 0.20, 150); break;
+    case 'enemyDie': tone(400, 0.30, 'sawtooth', 0.22, 150); break;
     case 'crystal':  tone(880, 0.15, 'sine', 0.32); tone(1318, 0.20, 'sine', 0.26, null, 0.08); tone(1760, 0.28, 'sine', 0.20, null, 0.16); break;
     case 'coin':     tone(1200, 0.08, 'sine', 0.26); tone(1600, 0.12, 'sine', 0.20, null, 0.06); break;
-    case 'hurt':     tone(140, 0.20, 'sawtooth', 0.32, 70); break;
+    case 'hurt':     tone(220, 0.20, 'triangle', 0.22, 140); break;
     case 'jump':     tone(300, 0.12, 'sine', 0.14, 520); break;
     case 'levelup':  [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'sine', 0.26, null, i * 0.09)); break;
     case 'gate':     tone(300, 0.5, 'sine', 0.20, 900); tone(600, 0.5, 'sine', 0.14, 1400, 0.1); break;
@@ -370,20 +370,21 @@ function sfx(name){
 }
 function startMusic(){
   if(!audioCtx || musicTimer) return;
-  // Warm low pad (C3 + G3 + C4), clearly audible.
-  const padGain = audioCtx.createGain(); padGain.gain.value = 0.12; padGain.connect(masterGain);
-  [130.81, 196.00, 261.63].forEach(f => {
-    const o = audioCtx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
-    o.connect(padGain); o.start();
-  });
-  // Gentle generative melody, pentatonic.
-  const scale = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33];
+  // Cheerful looping melody (C major pentatonic) — a real tune, no low drone.
+  // The old version was a constant low sine pad (130-261 Hz) + one sparse random
+  // note every 2.2s: on real speakers that reads as a painful low rumble/buzz,
+  // not music — that is what the player heard. The pad is gone; the melody is
+  // a fixed 16-note loop, one note every 0.4s, plus a short soft bass note.
+  const melody = [523.25, 659.25, 783.99, 659.25, 880.00, 783.99, 659.25, 587.33,
+                  523.25, 659.25, 783.99, 1046.50, 880.00, 783.99, 659.25, 523.25];
+  let step = 0;
   musicTimer = setInterval(() => {
     if(state.muted || !state.started) return;
-    const f = scale[Math.floor(Math.random() * scale.length)];
-    tone(f, 2.0, 'sine', 0.10);
-    if(Math.random() < 0.3) tone(f * 2, 1.2, 'sine', 0.05, null, 0.1);
-  }, 2200);
+    const f = melody[step % melody.length];
+    tone(f, 0.38, 'triangle', 0.12);
+    if(step % 8 === 0) tone(261.63, 0.5, 'triangle', 0.06); // soft bass, short, never a drone
+    step++;
+  }, 400);
 }
 function toggleMute(){
   state.muted = !state.muted;
@@ -542,18 +543,68 @@ function buildIsland(def, idx){
   const cx = def.center[0], cz = def.center[2];
   const topY = def.topY, R = def.radius;
   const g = new THREE.Group();
-  // Grassy top
+  // Grassy top — slightly overhanging lip, like the real Meshy island where
+  // the grass drapes over the rock edge.
   const top = new THREE.Mesh(
-    new THREE.CylinderGeometry(R, R * 0.98, 1.6, 40),
+    new THREE.CylinderGeometry(R * 1.02, R * 0.90, 1.6, 40),
     new THREE.MeshStandardMaterial({ map: grassTex, roughness:1 }));
   top.position.set(cx, topY - 0.8, cz); g.add(top);
-  // Rocky underside (inverted cone)
-  const coneH = R * 1.15;
+  // Rocky underside — a LONG faceted inverted cone of warm tan-brown rock,
+  // like the real Meshy island: irregular silhouette tapering to a point.
+  const coneH = R * 1.35;
   const rock = new THREE.Mesh(
-    new THREE.ConeGeometry(R * 0.96, coneH, 24),
-    new THREE.MeshStandardMaterial({ map: rockTex, roughness:1 }));
+    new THREE.ConeGeometry(R * 0.94, coneH, 10),
+    new THREE.MeshStandardMaterial({ map: rockTex, roughness:1, flatShading:true }));
   rock.rotation.x = Math.PI;
   rock.position.set(cx, topY - 1.6 - coneH / 2, cz); g.add(rock);
+  // Faceted boulder lumps stuck to the cone sides — the irregular silhouette.
+  const boulderMat = new THREE.MeshStandardMaterial({ color:0x9a7a5c, roughness:1, flatShading:true });
+  const boulderMat2 = new THREE.MeshStandardMaterial({ color:0x7d5f45, roughness:1, flatShading:true });
+  for(let i = 0; i < 4; i++){
+    const a = (i / 4) * Math.PI * 2 + 0.6;
+    const h = 0.25 + Math.random() * 0.45; // fraction down the cone
+    const rr = R * 0.94 * (1 - h) * 0.85; // cone radius at that height
+    const b = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(R * (0.10 + Math.random() * 0.08), 0),
+      i % 2 === 0 ? boulderMat : boulderMat2);
+    b.position.set(cx + Math.cos(a) * rr, topY - 1.6 - coneH * h, cz + Math.sin(a) * rr);
+    b.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    g.add(b);
+  }
+  // Green moss patches clinging to the rock.
+  const mossMat = new THREE.MeshStandardMaterial({ color:0x58b368, roughness:1, flatShading:true });
+  for(let i = 0; i < 3; i++){
+    const a = Math.random() * Math.PI * 2;
+    const h = 0.15 + Math.random() * 0.4;
+    const rr = R * 0.94 * (1 - h) * 0.9;
+    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(R * 0.05, 0), mossMat);
+    m.scale.set(1, 0.6, 1);
+    m.position.set(cx + Math.cos(a) * rr, topY - 1.6 - coneH * h, cz + Math.sin(a) * rr);
+    g.add(m);
+  }
+  // Crystal tower landmark (like the little stone tower with a glowing blue
+  // crystal on the real Meshy island): offset 5 units sideways from the
+  // spawn→center line so it never blocks the view corridor or the gate path.
+  const sdx = cx - def.spawn[0], sdz = cz - def.spawn[1];
+  const slen = Math.hypot(sdx, sdz) || 1;
+  const px = -sdz / slen, pz = sdx / slen;
+  const tower = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color:0xb8b0a0, roughness:0.9, flatShading:true });
+  const tBase = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.6, 0.8, 8), stoneMat);
+  tBase.position.y = 0.4; tower.add(tBase);
+  const tCol = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 2.2, 8), stoneMat);
+  tCol.position.y = 1.9; tower.add(tCol);
+  const tCap = new THREE.Mesh(new THREE.ConeGeometry(1.0, 1.0, 8), stoneMat);
+  tCap.position.y = 3.5; tower.add(tCap);
+  const tGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0),
+    new THREE.MeshStandardMaterial({ color:0x66ccff, emissive:0x2288ff, emissiveIntensity:1.8,
+      roughness:0.15, metalness:0.2, flatShading:true }));
+  tGem.position.y = 4.4; tower.add(tGem);
+  const tGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0x66ccff,
+    transparent:true, opacity:0.6, blending:THREE.AdditiveBlending, depthWrite:false }));
+  tGlow.scale.set(2.6, 2.6, 1); tGlow.position.y = 4.4; tower.add(tGlow);
+  tower.position.set(cx + px * 5, topY, cz + pz * 5);
+  g.add(tower);
   // A few small floating rock shards below the island
   for(let i = 0; i < 3; i++){
     const s = new THREE.Mesh(
@@ -680,35 +731,98 @@ makeCloud(0, 44, -60, 1.9);
 
 // ---------------- Lumo (the player) ----------------
 const lumo = new THREE.Group();
-let lumoBody, lumoGlow, lumoLight;
+let lumoBody, lumoBodyMat, lumoVisual, lumoGlow, lumoLight;
 const lumoShadow = makeBlobShadow(1.35);
 function buildLumo(){
   lumo.scale.setScalar(1.8); // big, unmissable hero
-  lumoBody = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.72, 0),
-    new THREE.MeshStandardMaterial({ color:BASE_SKIN.color, emissive:BASE_SKIN.emissive,
-      emissiveIntensity:0.85, roughness:0.25, metalness:0.1, flatShading:true }));
-  lumoBody.scale.set(1, 1.18, 1);
+  // All visible parts live in lumoVisual so the walk-bob moves the WHOLE
+  // creature (body + face + crown + arms + feet) together, never apart.
+  lumoVisual = new THREE.Group();
+  lumo.add(lumoVisual);
+  // One shared crystal material for body + crown + arms + feet, so a skin
+  // recolors the whole creature in one place (eyes/smile keep their colors).
+  lumoBodyMat = new THREE.MeshStandardMaterial({ color:BASE_SKIN.color, emissive:BASE_SKIN.emissive,
+    emissiveIntensity:0.85, roughness:0.25, metalness:0.1, flatShading:true });
+  // BODY: a chubby ROUND crystal blob — warm orange, faceted, NOT a diamond.
+  // Matches the real Meshy Lumo: cute baby crystal creature, peach-orange glow.
+  lumoBody = new THREE.Mesh(new THREE.SphereGeometry(0.72, 14, 12), lumoBodyMat);
+  lumoBody.scale.set(1, 1.08, 0.95);
   lumoBody.position.y = 1.05;
-  lumo.add(lumoBody);
-  // Big friendly eyes — on BOTH faces, so Lumo reads as a character from any angle
-  const eyeW = new THREE.MeshBasicMaterial({ color:0xffffff });
-  const eyeB = new THREE.MeshBasicMaterial({ color:0x222233 });
-  [-0.26, 0.26].forEach(x => {
-    [1, -1].forEach(zSign => {
-      const w = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), eyeW);
-      w.position.set(x, 1.18, 0.58 * zSign); lumo.add(w);
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), eyeB);
-      b.position.set(x, 1.18, 0.72 * zSign); lumo.add(b);
-    });
+  lumoVisual.add(lumoBody);
+  // CRYSTAL CROWN: 7 orange spikes fanning across the top of the head —
+  // visible from ALL angles, so Lumo reads as Lumo even from behind.
+  const spikeGeo = new THREE.OctahedronGeometry(1, 0);
+  const spikes = [
+    // x, y, z, radius, yStretch, tiltZ, tiltX
+    [0, 2.02, 0, 0.13, 2.0, 0, 0],        // tall center spike
+    [-0.24, 1.94, 0, 0.11, 1.8, 0.25, 0], // inner left
+    [0.24, 1.94, 0, 0.11, 1.8, -0.25, 0], // inner right
+    [-0.44, 1.80, 0, 0.09, 1.6, 0.45, 0], // outer left
+    [0.44, 1.80, 0, 0.09, 1.6, -0.45, 0], // outer right
+    [0, 1.88, 0.22, 0.09, 1.5, 0, -0.3],  // front depth spike
+    [0, 1.88, -0.22, 0.09, 1.5, 0, 0.3],  // back depth spike
+  ];
+  spikes.forEach(([x, y, z, r, sy, rz, rx]) => {
+    const s = new THREE.Mesh(spikeGeo, lumoBodyMat);
+    s.scale.set(r, r * sy, r);
+    s.position.set(x, y, z);
+    s.rotation.z = rz; s.rotation.x = rx;
+    lumoVisual.add(s);
+  });
+  // EYES (FRONT ONLY, like the real asset): HUGE amber-brown eyes with dark
+  // pupils + white glints, placed high, looking slightly up — the most
+  // recognizable feature of the real Lumo.
+  const eyeMat = new THREE.MeshStandardMaterial({ color:0x7a3c08, roughness:0.15, metalness:0,
+    emissive:0x2a1200, emissiveIntensity:0.6 });
+  const pupilMat = new THREE.MeshBasicMaterial({ color:0x2a1503 });
+  const glintMat = new THREE.MeshBasicMaterial({ color:0xffffff });
+  [-0.27, 0.27].forEach(x => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), eyeMat);
+    eye.scale.set(1, 1.15, 0.6);
+    eye.position.set(x, 1.35, 0.52); lumoVisual.add(eye);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 8), pupilMat);
+    pupil.scale.set(1, 1.15, 0.5);
+    pupil.position.set(x, 1.33, 0.64); lumoVisual.add(pupil);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), glintMat);
+    glint.position.set(x - Math.sign(x) * 0.04, 1.44, 0.70); lumoVisual.add(glint);
+  });
+  // EYEBROWS: thin gentle arcs above the eyes.
+  const browMat = new THREE.MeshBasicMaterial({ color:0x4a2608 });
+  [-0.27, 0.27].forEach(x => {
+    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.028, 6, 12, Math.PI), browMat);
+    brow.position.set(x, 1.62, 0.44);
+    brow.rotation.z = -Math.sign(x) * 0.12;
+    lumoVisual.add(brow);
+  });
+  // SMILE: small open red-orange mouth.
+  const smile = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10),
+    new THREE.MeshStandardMaterial({ color:0xd43d1a, roughness:0.4,
+      emissive:0x5a0f00, emissiveIntensity:0.5 }));
+  smile.scale.set(1.3, 0.75, 0.6);
+  smile.position.set(0, 1.03, 0.63);
+  lumoVisual.add(smile);
+  // ARMS: stubby rounded nubs on the sides.
+  [-1, 1].forEach(side => {
+    const arm = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 10), lumoBodyMat);
+    arm.scale.set(1, 1.4, 0.9);
+    arm.position.set(0.72 * side, 0.95, 0);
+    arm.rotation.z = -side * 0.5;
+    lumoVisual.add(arm);
+  });
+  // FEET: stubby rounded feet at the bottom, resting on the ground.
+  [-0.28, 0.28].forEach(x => {
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), lumoBodyMat);
+    foot.scale.set(1, 0.9, 1.3);
+    foot.position.set(x, 0.22, 0.08);
+    lumoVisual.add(foot);
   });
   // Warm halo
   lumoGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:BASE_SKIN.glow,
     transparent:true, opacity:0.6, blending:THREE.AdditiveBlending, depthWrite:false }));
-  lumoGlow.scale.set(2.4, 2.4, 1); lumoGlow.position.y = 1.05; lumo.add(lumoGlow);
+  lumoGlow.scale.set(3.2, 3.6, 1); lumoGlow.position.y = 1.15; lumoVisual.add(lumoGlow);
   // Lumo's own light
   lumoLight = new THREE.PointLight(BASE_SKIN.glow, 26, 12, 1.5);
-  lumoLight.position.y = 1.6; lumo.add(lumoLight);
+  lumoLight.position.y = 1.6; lumoVisual.add(lumoLight);
   lumo.position.copy(player.pos);
   scene.add(lumo);
 }
@@ -717,18 +831,23 @@ buildLumo();
 // ---------------- Crystals (the level-up resource) ----------------
 const crystals = [];
 function buildCrystals(){
-  const geo = new THREE.OctahedronGeometry(1.05, 0);
+  // The real Meshy Crystal Shard: an ELONGATED double-pointed orange/amber
+  // shard (~2.3x taller than wide), glowing warm orange — not a yellow ball.
+  const geo = new THREE.OctahedronGeometry(0.75, 0);
   ISLANDS.forEach((def, ii) => {
     def.crystals.forEach(([x, z]) => {
-      const mat = new THREE.MeshStandardMaterial({ color:0xffd94a, emissive:0xff9d00,
-        emissiveIntensity:2.2, roughness:0.15, metalness:0.3, flatShading:true });
+      const mat = new THREE.MeshStandardMaterial({ color:0xff8c1a, emissive:0xff6a00,
+        emissiveIntensity:2.4, roughness:0.15, metalness:0.3, flatShading:true });
       const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, def.topY + 1.6, z);
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffc21c,
-        transparent:true, opacity:0.65, blending:THREE.AdditiveBlending, depthWrite:false }));
-      glow.scale.set(4.2, 4.2, 1); m.add(glow);
+      m.scale.set(1, 2.3, 1); // tall double-pointed shard
+      m.position.set(x, def.topY + 2.3, z);
+      // Glow sprite is a child of the stretched mesh, so counter-scale its Y
+      // to keep the halo round instead of a tall oval.
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xff7a1a,
+        transparent:true, opacity:0.7, blending:THREE.AdditiveBlending, depthWrite:false }));
+      glow.scale.set(5.0, 2.2, 1); m.add(glow);
       scene.add(m);
-      crystals.push({ mesh:m, island:ii, taken:false, baseY:def.topY + 1.6, phase:Math.random() * Math.PI * 2 });
+      crystals.push({ mesh:m, island:ii, taken:false, baseY:def.topY + 2.3, phase:Math.random() * Math.PI * 2 });
     });
   });
 }
@@ -1075,8 +1194,10 @@ function buySkin(id){
 function equipSkin(id){
   state.equippedSkin = id;
   const s = id === 'default' ? BASE_SKIN : SKINS[id];
-  lumoBody.material.color.setHex(s.color);
-  lumoBody.material.emissive.setHex(s.emissive);
+  // Shared body material recolors body + crown + arms + feet in one place;
+  // eyes/smile keep their colors on every skin.
+  lumoBodyMat.color.setHex(s.color);
+  lumoBodyMat.emissive.setHex(s.emissive);
   lumoGlow.material.color.setHex(s.glow);
   lumoLight.color.setHex(s.glow);
   recomputeStats();
@@ -1283,7 +1404,7 @@ function updatePlayer(dt){
     lumo.rotation.y += shortestAngle(lumo.rotation.y, targetRot) * Math.min(1, dt * 10);
   }
   const bob = Math.sin(performance.now() * 0.008) * 0.06;
-  lumoBody.position.y = 1.05 + bob + (player.grounded ? 0 : 0.15);
+  lumoVisual.position.y = bob + (player.grounded ? 0 : 0.15);
   // Blink while invulnerable so the player can SEE the i-frames.
   lumo.visible = invulnT <= 0 || Math.floor(performance.now() / 120) % 2 === 0;
   if(g !== null){
