@@ -179,7 +179,7 @@
       <b style="color:#ffd94a">Ruler of the Islands</b>.</p>
     <div class="controls-grid">
       <div><b>WASD</b> — Move</div><div><b>Hold Right Click + Move Mouse</b> — Look around</div>
-      <div><b>Space</b> — Jump</div><div><b>Hold Left Click</b> — Fire Breath 🔥</div>
+      <div><b>Space</b> — Jump</div><div><b>Hold Left Click</b> — Fire Breath, auto-aims at the nearest enemy 🔥</div>
       <div><b>B</b> — Open shop</div><div><b>M</b> — Mute music</div>
     </div>
     <button class="big-btn" id="btn-play">▶ &nbsp;CLICK TO PLAY</button>
@@ -881,11 +881,12 @@ function buildGate(def, idx){
   });
   const arch = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.45, 10, 24, Math.PI), pillarMat);
   arch.position.y = 5.2; g.add(arch);
-  // CLOSED gate: a solid dark-red barrier (opacity 0.45), NOT an inviting
-  // open doorway — so the player can see at a glance that it is locked.
-  // activateGate() recolors it gold when it opens.
-  const portalMat = new THREE.MeshBasicMaterial({ color:0x8a2438, transparent:true, opacity:0.45,
-    side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false });
+  // CLOSED gate: a solid dark-red barrier (opacity 0.55, NORMAL blending),
+  // NOT an inviting open doorway. Additive blending was invisible against
+  // the bright sunset sky — it just added pink to pink. activateGate()
+  // switches it back to additive gold when it opens.
+  const portalMat = new THREE.MeshBasicMaterial({ color:0x8a2438, transparent:true, opacity:0.55,
+    side:THREE.DoubleSide, blending:THREE.NormalBlending, depthWrite:false });
   const portal = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 5.0), portalMat);
   portal.position.y = 2.6; g.add(portal);
   g.position.set(gx, y, gz);
@@ -898,6 +899,9 @@ function activateGate(idx){
   if(!g) return;
   g.active = true;
   g.portalMat.color.setHex(0xffc21c);
+  g.portalMat.blending = THREE.AdditiveBlending; // open gate glows gold again
+  g.portalMat.opacity = 0.35;
+  g.portalMat.needsUpdate = true;
   g.pillarMat.emissive.setHex(0x7a5200);
   g.pillarMat.emissiveIntensity = 1.0;
 }
@@ -1262,6 +1266,24 @@ scene.add(fireCone);
 let fireSfxT = 0;
 function breathFire(dt){
   if(!state.started || state.paused || state.won) return;
+  // AUTO-AIM: while breathing, Lumo turns to face the NEAREST alive enemy
+  // within fire range — the player just holds the button and Lumo finds the
+  // target. Without this the fire is a narrow cone fixed to a facing that
+  // FREEZES the moment the player stops moving (rotation only updates while
+  // moving), and a chasing minion at 2.2 u/s simply walks out of the 30 deg
+  // cone before the 0.38s burn tick lands — that is why v9 never killed
+  // anything in live play even though the static headless test passed.
+  // If no enemy is in range, Lumo keeps his current facing.
+  let aimTarget = null, aimDist = 7.5;
+  for(const mo of monsters){
+    if(!mo.alive || mo.island !== state.island) continue;
+    const d = Math.hypot(mo.mesh.position.x - player.pos.x, mo.mesh.position.z - player.pos.z);
+    if(d < aimDist){ aimDist = d; aimTarget = mo; }
+  }
+  if(aimTarget){
+    const targetRot = Math.atan2(aimTarget.mesh.position.x - player.pos.x, aimTarget.mesh.position.z - player.pos.z);
+    lumo.rotation.y += shortestAngle(lumo.rotation.y, targetRot) * Math.min(1, dt * 25);
+  }
   // Aim = LUMO'S FACING — never the camera. The camera yaw is independent
   // (drag to look around), so aiming from the camera used to make the fire
   // shoot out of his BACK. Lumo's forward in world space is
@@ -1300,18 +1322,23 @@ function breathFire(dt){
   // Fire sound, throttled so it whooshes instead of stuttering.
   fireSfxT -= dt;
   if(fireSfxT <= 0){ sfx('fire'); fireSfxT = 0.28; }
-  // Damage: enemies inside the cone burn.
+  // Damage: enemies inside the cone burn. The cone is measured in 2D
+  // (horizontal plane only) so a height mismatch can never break it, and
+  // anything point-blank (<= 2.0 units) always burns, angle or not.
   for(const mo of monsters){
     if(!mo.alive) continue;
-    const center = mo.mesh.position.clone();
-    center.y = mo.mesh.position.y + mo.cfg.radius;
-    const to = center.clone().sub(mouth);
-    const dist = to.length();
-    if(dist > 7.5){ mo.burnT = 0; continue; }
-    if(to.normalize().dot(dir) < 0.866){ mo.burnT = 0; continue; } // outside the ~30 deg cone
+    const dx = mo.mesh.position.x - mouth.x, dz = mo.mesh.position.z - mouth.z;
+    const hDist = Math.hypot(dx, dz);
+    if(hDist > 7.5){ mo.burnT = 0; continue; }
+    if(hDist > 2.0){
+      const dot = (dx * dir.x + dz * dir.z) / (hDist || 1);
+      if(dot < 0.866){ mo.burnT = 0; continue; } // outside the ~30 deg cone
+    }
     mo.burnT = (mo.burnT || 0) + dt;
     if(mo.burnT >= 0.38){
       mo.burnT = 0;
+      const center = mo.mesh.position.clone();
+      center.y = mo.mesh.position.y + mo.cfg.radius;
       damageMonster(mo, state.attack);
       burst(center, 0xff7722, 4, 3);
     }
@@ -1759,7 +1786,7 @@ function updatePlayer(dt){
   const moving = move.lengthSq() > 0.01;
   walkPhase += dt * (moving ? 11 : 0); // ~1.75 steps/sec at full speed
   if(moving) walkBlend = Math.min(1, walkBlend + dt * 20);
-  else walkBlend = Math.max(0, walkBlend - dt / 0.15);
+  else walkBlend = Math.max(0, walkBlend - dt / 0.4); // pose lingers 0.4s after stopping, so even a tap reads as walking
   const wb = walkBlend; // walk-pose weight (1 = full stride, 0 = idle)
   const step = Math.sin(walkPhase);
   const step2 = Math.sin(walkPhase * 2);
@@ -1768,7 +1795,7 @@ function updatePlayer(dt){
     lumoFeet.forEach((f, i) => {
       const ph = walkPhase + i * Math.PI;
       f.mesh.position.z = f.baseZ + Math.sin(ph) * 0.38 * wb; // swing forward/back
-      f.mesh.position.y = f.baseY + Math.max(0, Math.cos(ph)) * 0.38 * wb; // bigger lift on the step
+      f.mesh.position.y = f.baseY + Math.max(0, Math.cos(ph)) * 0.45 * wb; // big lift on the step, visible even in a still frame
     });
     // Body: bigger bob twice per cycle (once per footfall) + side sway + forward lean.
     lumoVisual.position.y = Math.abs(step2) * 0.18 * wb;
@@ -1893,19 +1920,27 @@ function updateMonsters(dt, t){
         inFrontStrict = d >= 0; // DAMAGE only if truly in front of the camera plane
       }
     }
+    // Never camp the respawn: within 3 units of the island spawn the monster
+    // stops chasing and wanders back toward the island center instead, so a
+    // freshly respawned Lumo is never attacked within seconds of rising.
+    const spawnDist = Math.hypot(mo.mesh.position.x - def.spawn[0], mo.mesh.position.z - def.spawn[1]);
     let moveDir = null, spd = 0;
-    if(dist < 8 && inFront && player.pos.y > def.topY - 2 && player.pos.y < def.topY + 6){
+    if(dist < 8 && inFront && spawnDist >= 3 && player.pos.y > def.topY - 2 && player.pos.y < def.topY + 6){
       moveDir = toPlayer.normalize(); spd = mo.cfg.speed;
-      if(dist < mo.cfg.radius + 1.2 && mo.attackCd <= 0 && inFrontStrict){
+      if(dist <= 1.6 && mo.attackCd <= 0 && inFrontStrict){
         mo.attackCd = 1.6;
         hurtPlayer(mo.cfg.damage);
       }
     } else {
       mo.wanderT -= dt;
-      if(mo.wanderT <= 0){
+      if(mo.wanderT <= 0 || spawnDist < 3){
         mo.wanderT = 2 + Math.random() * 3;
-        const a = Math.random() * Math.PI * 2, r = Math.random() * def.radius * 0.55;
-        mo.target.set(def.center[0] + Math.cos(a) * r, def.topY, def.center[2] + Math.sin(a) * r);
+        if(spawnDist < 3){
+          mo.target.set(def.center[0], def.topY, def.center[2]); // walk away from the spawn
+        } else {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * def.radius * 0.55;
+          mo.target.set(def.center[0] + Math.cos(a) * r, def.topY, def.center[2] + Math.sin(a) * r);
+        }
       }
       const toT = mo.target.clone().sub(mo.mesh.position); toT.y = 0;
       if(toT.length() > 0.6){ moveDir = toT.normalize(); spd = mo.cfg.speed * 0.45; }
