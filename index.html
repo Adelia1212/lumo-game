@@ -35,6 +35,7 @@
   #island-name { font-size:22px; font-weight:800; letter-spacing:2px; color:#ffd94a;
     text-shadow:0 2px 8px #000, 0 0 22px rgba(255,180,60,.55); }
   #enemies-count { font-size:13px; font-weight:600; opacity:.9; text-shadow:0 1px 3px #000; margin-top:2px; }
+  #rec-indicator { font-size:14px; font-weight:800; color:#ff5555; text-shadow:0 1px 3px #000; margin-top:4px; }
   #boss-wrap { margin-top:8px; width:300px; }
   #boss-label { font-size:12px; font-weight:800; letter-spacing:2px; color:#ff6b6b;
     text-shadow:0 1px 3px #000; margin-bottom:3px; }
@@ -151,6 +152,7 @@
   <div id="hud-top-center">
     <div id="island-name">Sunrise Isle</div>
     <div id="enemies-count">👾 Enemies left: 2</div>
+    <div id="rec-indicator" class="hidden">● REC 0:00</div>
     <div id="boss-wrap" class="hidden">
       <div id="boss-label">👑 ISLAND BOSS</div>
       <div id="boss-bar"><div id="boss-fill"></div></div>
@@ -159,6 +161,7 @@
   <div id="hud-top-right">
     <button class="hud-btn" id="btn-shop">🛍️ Shop [B]</button>
     <button class="hud-btn" id="btn-mute">🔊</button>
+    <button class="hud-btn" id="btn-rec">● REC</button>
   </div>
   <div id="crosshair"></div>
   <div id="enemy-arrow" class="hidden">➤</div>
@@ -181,6 +184,7 @@
       <div><b>WASD</b> — Move</div><div><b>Hold Right Click + Move Mouse</b> — Look around</div>
       <div><b>Space</b> — Jump</div><div><b>Hold Left Click</b> — Fire Breath, auto-aims at the nearest enemy 🔥</div>
       <div><b>B</b> — Open shop</div><div><b>M</b> — Mute music</div>
+      <div><b>R</b> — Record gameplay</div>
     </div>
     <button class="big-btn" id="btn-play">▶ &nbsp;CLICK TO PLAY</button>
     <div class="tiny-note">Best on desktop • Touch controls on mobile • A Z-Axis Awards entry — 3D models designed with Meshy AI</div>
@@ -333,6 +337,7 @@ const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 
 // ---------------- Audio (all synthesized) ----------------
 let audioCtx = null, masterGain = null, musicTimer = null;
+let recDest = null; // MediaStreamDestination fed by masterGain, for the recorder's audio track (created in initAudio)
 function initAudio(){
   if(audioCtx) return;
   try {
@@ -340,6 +345,8 @@ function initAudio(){
     masterGain = audioCtx.createGain();
     masterGain.gain.value = state.muted ? 0 : 0.8;
     masterGain.connect(audioCtx.destination);
+    // Feed the recorder's audio track too (a node can have several outputs).
+    try { recDest = audioCtx.createMediaStreamDestination(); masterGain.connect(recDest); } catch(e){ recDest = null; }
     audioCtx.resume();
     startMusic();
   } catch(e) { /* audio unavailable — game still works */ }
@@ -418,6 +425,89 @@ function toggleMute(){
   state.muted = !state.muted;
   if(masterGain) masterGain.gain.value = state.muted ? 0 : 0.8;
   document.getElementById('btn-mute').textContent = state.muted ? '🔇' : '🔊';
+}
+
+// ---------------- Built-in gameplay recorder ----------------
+// The user's PC is too weak for Win+G screen recording, so the game records
+// itself: canvas.captureStream(30) for video + the MediaStreamDestination fed
+// by masterGain for audio, combined into one MediaRecorder (WebM). R or the
+// REC button starts/stops; auto-stops at 65s; the file downloads as
+// lumo-gameplay.webm. Everything is guarded — if MediaRecorder or
+// captureStream is unavailable the game is unaffected and the REC button
+// just says "REC not supported".
+let recorder = null, recChunks = [], recStartT = 0, recTimer = null;
+function recSupportedNow(){
+  try {
+    return typeof MediaRecorder !== 'undefined' &&
+      !!(renderer.domElement && renderer.domElement.captureStream);
+  } catch(e){ return false; }
+}
+function startRecording(){
+  if(recorder && recorder.state === 'recording') return;
+  if(!recSupportedNow()){
+    const b = document.getElementById('btn-rec');
+    if(b) b.textContent = 'REC not supported';
+    return;
+  }
+  try {
+    initAudio(); // ensure audioCtx / masterGain / recDest exist
+    const tracks = [];
+    const vs = renderer.domElement.captureStream(30);
+    if(vs && vs.getVideoTracks) tracks.push(...vs.getVideoTracks());
+    if(recDest && recDest.stream && recDest.stream.getAudioTracks) tracks.push(...recDest.stream.getAudioTracks());
+    if(!tracks.length) return;
+    const stream = new MediaStream(tracks);
+    let opts;
+    if(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('video/webm')) opts = { mimeType:'video/webm' };
+    recChunks = [];
+    recorder = new MediaRecorder(stream, opts);
+    recorder.ondataavailable = e => { if(e.data && e.data.size) recChunks.push(e.data); };
+    recorder.onstop = finishRecording;
+    recorder.start(250);
+    recStartT = performance.now();
+    recTimer = setInterval(updateRecUI, 250);
+    updateRecUI();
+  } catch(e){ recorder = null; updateRecUI(); }
+}
+function stopRecording(){
+  try { if(recorder && recorder.state !== 'inactive') recorder.stop(); } catch(e){}
+  if(recTimer){ clearInterval(recTimer); recTimer = null; }
+  updateRecUI();
+}
+function toggleRecording(){
+  if(recorder && recorder.state === 'recording') stopRecording();
+  else startRecording();
+}
+function finishRecording(){
+  if(recTimer){ clearInterval(recTimer); recTimer = null; }
+  updateRecUI();
+  try {
+    if(!recChunks.length) return;
+    const blob = new Blob(recChunks, { type:'video/webm' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'lumo-gameplay.webm';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch(e){}
+  recChunks = [];
+}
+function updateRecUI(){
+  const b = document.getElementById('btn-rec');
+  const ind = document.getElementById('rec-indicator');
+  const rec = !!(recorder && recorder.state === 'recording');
+  if(b){
+    if(!recSupportedNow()) b.textContent = 'REC not supported';
+    else b.textContent = rec ? '■ STOP' : '● REC';
+  }
+  if(ind){
+    if(rec){
+      const s = Math.floor((performance.now() - recStartT) / 1000);
+      ind.textContent = '● REC ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      ind.classList.remove('hidden');
+      if(s >= 65) stopRecording(); // auto-stop at 65s
+    } else ind.classList.add('hidden');
+  }
 }
 
 // ---------------- Renderer / scene ----------------
@@ -870,29 +960,35 @@ const gates = [];
 function buildGate(def, idx){
   const gx = def.gate[0], gz = def.gate[1], y = def.topY;
   const g = new THREE.Group();
-  const pillarMat = new THREE.MeshStandardMaterial({ color:0x8a7bd8, roughness:0.55, emissive:0x2a1a5e, emissiveIntensity:0.5 });
+  // CLOSED gate: pillars + arch + caps are DARK RED/BROWN stone, and the
+  // portal is a SOLID dark-red panel (opacity 0.85, normal blending). The v10
+  // fix failed because the pillars stayed light purple AND the 0.55 portal
+  // still let 45% of the bright pink sunset sky through, so the whole gate
+  // read as an open purple/pink portal. activateGate() restores the bright
+  // colors when the gate opens.
+  const pillarMat = new THREE.MeshStandardMaterial({ color:0x5a1f1f, roughness:0.55, emissive:0x1a0808, emissiveIntensity:0.25 });
+  const capMat = new THREE.MeshStandardMaterial({ color:0x5a1f1f, emissive:0x1a0808, emissiveIntensity:0.25, flatShading:true });
   [-2.2, 2.2].forEach(x => {
     const p = new THREE.Mesh(new THREE.BoxGeometry(0.9, 5.2, 0.9), pillarMat);
     p.position.set(x, 2.6, 0); g.add(p);
-    const cap = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.55, 0),
-      new THREE.MeshStandardMaterial({ color:0xb06fd8, emissive:0x7a2fd8, emissiveIntensity:0.9, flatShading:true }));
+    const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), capMat);
     cap.position.set(x, 5.6, 0); g.add(cap);
   });
   const arch = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.45, 10, 24, Math.PI), pillarMat);
   arch.position.y = 5.2; g.add(arch);
-  // CLOSED gate: a solid dark-red barrier (opacity 0.55, NORMAL blending),
+  // CLOSED gate: a solid dark-red barrier (opacity 0.85, NORMAL blending),
   // NOT an inviting open doorway. Additive blending was invisible against
-  // the bright sunset sky — it just added pink to pink. activateGate()
-  // switches it back to additive gold when it opens.
-  const portalMat = new THREE.MeshBasicMaterial({ color:0x8a2438, transparent:true, opacity:0.55,
+  // the bright sunset sky — it just added pink to pink — and even 0.55
+  // normal blending let too much sky through. activateGate() switches it
+  // back to additive gold when it opens.
+  const portalMat = new THREE.MeshBasicMaterial({ color:0x8a2438, transparent:true, opacity:0.85,
     side:THREE.DoubleSide, blending:THREE.NormalBlending, depthWrite:false });
   const portal = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 5.0), portalMat);
   portal.position.y = 2.6; g.add(portal);
   g.position.set(gx, y, gz);
   g.lookAt(def.center[0], y, def.center[2]); // portal faces the island center
   scene.add(g);
-  gates.push({ group:g, portalMat, pillarMat, pos:new THREE.Vector3(gx, y, gz), active:false });
+  gates.push({ group:g, portalMat, pillarMat, capMat, pos:new THREE.Vector3(gx, y, gz), active:false });
 }
 function activateGate(idx){
   const g = gates[idx];
@@ -902,8 +998,16 @@ function activateGate(idx){
   g.portalMat.blending = THREE.AdditiveBlending; // open gate glows gold again
   g.portalMat.opacity = 0.35;
   g.portalMat.needsUpdate = true;
+  // Restore the bright gate: light purple pillars/arch + glowing gold
+  // emissive, and bright purple caps (they were dark red while locked).
+  g.pillarMat.color.setHex(0x8a7bd8);
   g.pillarMat.emissive.setHex(0x7a5200);
   g.pillarMat.emissiveIntensity = 1.0;
+  if(g.capMat){
+    g.capMat.color.setHex(0xb06fd8);
+    g.capMat.emissive.setHex(0x7a2fd8);
+    g.capMat.emissiveIntensity = 0.9;
+  }
 }
 
 // Golden crown monument on the final island
@@ -1076,13 +1180,17 @@ function buildLumo(){
       roughness:0.3, flatShading:true }));
   tailTip.position.set(-0.49, 1.63, -1.24);
   lumoVisual.add(tailTip);
+  // Small, dim tail glow (was scale 2.0 / opacity 0.7): the big version read
+  // as a separate glowing orb stuck to Lumo's back/side in live play.
   const tailGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xffb300,
-    transparent:true, opacity:0.7, blending:THREE.AdditiveBlending, depthWrite:false }));
-  tailGlow.scale.set(2.0, 2.0, 1); tailGlow.position.set(-0.49, 1.63, -1.24); lumoVisual.add(tailGlow);
-  // Warm halo
+    transparent:true, opacity:0.4, blending:THREE.AdditiveBlending, depthWrite:false }));
+  tailGlow.scale.set(1.2, 1.2, 1); tailGlow.position.set(-0.49, 1.63, -1.24); lumoVisual.add(tailGlow);
+  // Warm halo — subtle now (was scale 3.2x3.6 / opacity 0.6): the big halo
+  // was LARGER than Lumo's body and read as a glowing yellow orb stuck to
+  // his side/head after the first fire hold. A halo must glow, not be an orb.
   lumoGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:BASE_SKIN.glow,
-    transparent:true, opacity:0.6, blending:THREE.AdditiveBlending, depthWrite:false }));
-  lumoGlow.scale.set(3.2, 3.6, 1); lumoGlow.position.y = 1.15; lumoVisual.add(lumoGlow);
+    transparent:true, opacity:0.35, blending:THREE.AdditiveBlending, depthWrite:false }));
+  lumoGlow.scale.set(2.2, 2.4, 1); lumoGlow.position.y = 1.15; lumoVisual.add(lumoGlow);
   // Lumo's own light
   lumoLight = new THREE.PointLight(BASE_SKIN.glow, 26, 12, 1.5);
   lumoLight.position.y = 1.6; lumoVisual.add(lumoLight);
@@ -1123,6 +1231,9 @@ function buildMonsters(){
     def.monsters.forEach(([type, x, z]) => {
       const t = MONSTER_TYPES[type];
       const g = new THREE.Group();
+      // Slightly smaller (0.85) so Lumo stays visible even at close range —
+      // at full size a minion's body (r 0.70) swallowed Lumo whole.
+      g.scale.setScalar(0.85);
       const bodyMat = new THREE.MeshStandardMaterial({ color:t.color, emissive:t.color,
         emissiveIntensity:0.5, roughness:0.7, flatShading:true });
       const body = new THREE.Mesh(new THREE.IcosahedronGeometry(t.radius, 0), bodyMat);
@@ -1157,7 +1268,7 @@ function buildMonsters(){
       }
       g.position.set(x, def.topY, z);
       scene.add(g);
-      const shadow = makeBlobShadow(t.radius * 1.1);
+      const shadow = makeBlobShadow(t.radius * 1.1 * 0.85);
       shadow.position.set(x, def.topY + 0.06, z);
       monsters.push({ type, cfg:t, mesh:g, bodyMat, hp:t.hp, maxHp:t.hp, island:ii,
         home:new THREE.Vector3(x, def.topY, z),
@@ -1263,9 +1374,16 @@ function makeFireConeMesh(radius, color, opacity){
 fireCone.add(makeFireConeMesh(1.9, 0xff7722, 0.35));
 fireCone.add(makeFireConeMesh(1.1, 0xffcc33, 0.5));
 scene.add(fireCone);
+// Bright orange light at the mouth while breathing — fire reads through light
+// on Lumo and the ground even when the sprites wash out against the bright
+// sunset sky (additive sprites add color to an already-bright sky).
+const fireLight = new THREE.PointLight(0xff7722, 0, 8, 1.5);
+scene.add(fireLight);
 let fireSfxT = 0;
+let wasBreathing = false; // set while the button is held; cleared on release (flame persist)
 function breathFire(dt){
   if(!state.started || state.paused || state.won) return;
+  wasBreathing = true;
   // AUTO-AIM: while breathing, Lumo turns to face the NEAREST alive enemy
   // within fire range — the player just holds the button and Lumo finds the
   // target. Without this the fire is a narrow cone fixed to a facing that
@@ -1298,6 +1416,9 @@ function breathFire(dt){
   fireCone.visible = true;
   fireCone.position.copy(mouth);
   fireCone.lookAt(mouth.x + dir.x, mouth.y + dir.y, mouth.z + dir.z);
+  // Bright light at the mouth while breathing (see fireLight above).
+  fireLight.position.copy(mouth);
+  fireLight.intensity = 2;
   // Spawn a fan of BIG flame sprites from the mouth, every frame while breathing.
   let spawned = 0;
   for(const f of flames){
@@ -1310,9 +1431,9 @@ function breathFire(dt){
     f.sprite.material.color.setHex(FLAME_COLORS[Math.floor(Math.random() * FLAME_COLORS.length)]);
     f.sprite.material.opacity = 0.9;
     f.sprite.position.copy(mouth);
-    const sc = 1.0 + Math.random() * 0.6; // big from birth (was 0.5-1.0)
+    const sc = 1.4 + Math.random() * 0.6; // BIG from birth (1.4-2.0) — must read as fire, not sparks
     f.sprite.scale.set(sc, sc, 1);
-    f.grow = 2.5 + Math.random() * 0.5; // grows fast — flames get LARGE
+    f.grow = 3.0 + Math.random() * 0.5; // grows fast — flames get LARGE
     f.vel.copy(dir).multiplyScalar(13 + Math.random() * 6);
     f.vel.x += (Math.random() - 0.5) * 3;
     f.vel.y += Math.random() * 1.5 + 0.3;
@@ -1351,7 +1472,7 @@ function updateFlames(dt){
     if(f.life <= 0){ f.sprite.visible = false; f.sprite.material.opacity = 0; continue; }
     f.sprite.position.addScaledVector(f.vel, dt);
     f.sprite.material.opacity = 0.9 * (f.life / f.maxLife);
-    const s = f.sprite.scale.x + f.grow * dt;
+    const s = Math.min(f.sprite.scale.x + f.grow * dt, 5.0); // cap: a flame never becomes a giant lingering orb
     f.sprite.scale.set(s, s, 1);
   }
 }
@@ -1602,6 +1723,7 @@ window.addEventListener('keydown', e => {
     if(state.shopOpen) closeShop(); else openShop();
   }
   if(e.code === 'KeyM') toggleMute();
+  if(e.code === 'KeyR' && state.started && !state.won) toggleRecording();
   if(e.code === 'Escape' && state.started && !state.won && !state.shopOpen){
     if(state.paused){ state.paused = false; document.getElementById('pause-screen').classList.add('hidden'); }
     else { state.paused = true; document.getElementById('pause-screen').classList.remove('hidden'); }
@@ -1703,6 +1825,7 @@ document.getElementById('btn-resume').addEventListener('click', () => {
 document.getElementById('btn-again').addEventListener('click', () => location.reload());
 document.getElementById('btn-shop').addEventListener('click', () => { sfx('click'); openShop(); });
 document.getElementById('btn-mute').addEventListener('click', () => toggleMute());
+document.getElementById('btn-rec').addEventListener('click', () => toggleRecording());
 document.getElementById('btn-close-shop').addEventListener('click', () => { sfx('click'); closeShop(); });
 document.getElementById('buy-default').addEventListener('click', () => buySkin('default'));
 document.getElementById('buy-golden').addEventListener('click', () => buySkin('golden'));
@@ -1847,7 +1970,18 @@ function updatePlayer(dt){
     lumoShadow.visible = false;
   }
   if(mouseDown || attackHeld) breathFire(dt);
-  else fireCone.visible = false; // cone only while breathing; spawned flames finish on their own
+  else {
+    fireCone.visible = false; // cone only while breathing
+    fireLight.intensity = 0;
+    if(wasBreathing){
+      // Just released: guarantee every live flame stays visible at least
+      // 0.4s more instead of winking out, so the stream reads on screen.
+      wasBreathing = false;
+      for(const f of flames){
+        if(f.life > 0){ f.life = Math.max(f.life, 0.4); if(f.life > f.maxLife) f.maxLife = f.life; }
+      }
+    }
+  }
 }
 function updateCamera(){
   const camDist = 7.5;
@@ -1926,7 +2060,9 @@ function updateMonsters(dt, t){
     const spawnDist = Math.hypot(mo.mesh.position.x - def.spawn[0], mo.mesh.position.z - def.spawn[1]);
     let moveDir = null, spd = 0;
     if(dist < 8 && inFront && spawnDist >= 3 && player.pos.y > def.topY - 2 && player.pos.y < def.topY + 6){
-      moveDir = toPlayer.normalize(); spd = mo.cfg.speed;
+      // Stop the chase at 1.6 units: the monster attacks from there and never
+      // closes in further, so it can never pile on top of Lumo.
+      if(dist > 1.6){ moveDir = toPlayer.normalize(); spd = mo.cfg.speed; }
       if(dist <= 1.6 && mo.attackCd <= 0 && inFrontStrict){
         mo.attackCd = 1.6;
         hurtPlayer(mo.cfg.damage);
@@ -1955,17 +2091,20 @@ function updateMonsters(dt, t){
       }
       mo.mesh.rotation.y = Math.atan2(moveDir.x, moveDir.z);
     }
-    // Minimum separation from Lumo: a monster can reach him and hit him, but
-    // it can never overlap and swallow him whole (that hid Lumo completely).
+    // Minimum separation from Lumo (1.6): a monster can reach him and hit
+    // him, but it can never overlap and swallow him whole (that hid Lumo
+    // completely). 1.6 = minion body radius (0.70 x 0.85 = 0.6) + Lumo body
+    // radius (~0.9) + margin, so at closest approach the bodies only just
+    // touch and Lumo stays visible.
     if(mo.island === state.island){
       const sx = mo.mesh.position.x - player.pos.x, sz = mo.mesh.position.z - player.pos.z;
       const sd = Math.hypot(sx, sz);
-      if(sd < 1.2){
+      if(sd < 1.6){
         if(sd > 0.001){
-          mo.mesh.position.x = player.pos.x + sx / sd * 1.2;
-          mo.mesh.position.z = player.pos.z + sz / sd * 1.2;
+          mo.mesh.position.x = player.pos.x + sx / sd * 1.6;
+          mo.mesh.position.z = player.pos.z + sz / sd * 1.6;
         } else {
-          mo.mesh.position.x = player.pos.x + 1.2;
+          mo.mesh.position.x = player.pos.x + 1.6;
         }
       }
     }
@@ -2030,6 +2169,7 @@ function animate(){
   // The fire cone is re-shown by breathFire while the button is held; hide it
   // here so it never lingers on the title screen, while paused, or after a win.
   fireCone.visible = false;
+  fireLight.intensity = 0; // same: re-lit by breathFire while held
   // Ambient motion (always runs, even on the title screen)
   for(const c of clouds){
     c.position.x += dt * 0.7;
@@ -2084,6 +2224,7 @@ window.addEventListener('resize', () => {
 // ---------------- Init ----------------
 recomputeStats();
 updateHUD();
+updateRecUI(); // REC button shows "REC not supported" if the browser can't record
 respawn();
 animate();
 window.__lumoStarted = true;
